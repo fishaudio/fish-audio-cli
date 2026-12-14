@@ -1,0 +1,128 @@
+name: Verify release installation
+on:
+  public:
+  workflow_dispatch:
+    inputs:
+      verify_apt_signing:
+        type: boolean
+        description: Test APT signing in a temporary repository without publishing
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            archive: aarch64-apple-darwin.tar.gz
+          - os: ubuntu-24.04
+            archive: x86_64-unknown-linux-gnu.tar.gz
+          - os: ubuntu-24.04-arm
+            archive: aarch64-unknown-linux-gnu.tar.gz
+          - os: windows-latest
+            archive: x86_64-pc-windows-msvc.zip
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare reference assets and select download mode
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE: ${{ matrix.archive }}
+        run: |
+          set -euo pipefail
+          tag=$(gh release view --json tagName --jq .tagName)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          gh release download "$tag" -p 'install.*' -D "feed/download/$tag"
+          gh release download "$tag" -p latest.json -D feed
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility) == public ]]; then
+            echo 'mode=--public' >> "$GITHUB_OUTPUT"
+          else
+            for v in $(printf '%s\n' "$tag" v0.1.0 | sort -u); do
+              gh release download "$v" -p SHA256SUMS -p "fishaudio-$v-$ARCHIVE" -D "feed/download/$v"
+            done
+          fi
+      - name: Install, upgrade and uninstall outside the runner PATH
+        shell: bash
+        run: python3 scripts/verify_install.py feed ${{ steps.release.outputs.mode }}
+      - name: Test the formula using the release archive in a temporary tap
+        if: runner.os == 'macOS'
+        env:
+          TAG: ${{ steps.release.outputs.tag }}
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_ANALYTICS: '1'
+        run: |
+          set -euo pipefail
+          dir="$PWD/feed/download/$TAG"
+          tap="$(brew --repository)/Library/Taps/fishaudio/homebrew-tap"
+          git init -q "$tap"
+          mkdir -p "$tap/Formula"
+          if [[ -f "$dir/SHA256SUMS" ]]; then
+            python3 scripts/homebrew.py "$TAG" "$dir/SHA256SUMS" |
+              sed "s|https://github.com/fishaudio/fish-audio-cli/releases/download/$TAG|file://$dir|g" > "$tap/Formula/fishaudio.rb"
+          else
+            curl -fsSL "https://github.com/fishaudio/fish-audio-cli/releases/download/$TAG/SHA256SUMS" -o "$dir/SHA256SUMS"
+            python3 scripts/homebrew.py "$TAG" "$dir/SHA256SUMS" > "$tap/Formula/fishaudio.rb"
+          fi
+          brew install fishaudio/tap/fishaudio
+          brew test fishaudio/tap/fishaudio
+          brew uninstall fishaudio/tap/fishaudio
+
+  apt-signing:
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_apt_signing && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment: distribution
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify both Debian packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y apt-utils dpkg-dev gnupg
+          tag=$(gh release view --json tagName --jq .tagName)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          gh release download "$tag" -p SHA256SUMS -p '*.deb' -D "dist/download/$tag"
+          cd "dist/download/$tag"
+          for arch in amd64 arm64; do
+            file="fishaudio_${tag#v}_$arch.deb"
+            grep -F "  $file" SHA256SUMS | sha256sum --check --strict
+          done
+      - name: Generate and verify APT signatures without pushing or uploading
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/apt"
+          if ! bash scripts/publish_apt.sh "$TAG" "$RUNNER_TEMP/apt" > "$RUNNER_TEMP/signing.log" 2>&1; then
+            echo "::error::APT signing failed. Check the environment key and package inputs."
+            exit 1
+          fi
+          unset APT_SIGNING_KEY
+          cd "$RUNNER_TEMP/apt/dists/stable"
+          gpgv --keyring "$RUNNER_TEMP/apt/fishaudio.gpg" Release.gpg Release 2>/dev/null
+      - name: Install from the local signed repository
+        run: |
+          set -euo pipefail
+          sudo cp -R "$RUNNER_TEMP/apt" /opt/fishaudio-apt
+          echo "deb [signed-by=/opt/fishaudio-apt/fishaudio.gpg] file:/opt/fishaudio-apt stable main" |
+            sudo tee /etc/apt/sources.list.d/fishaudio.list
+          sudo apt-get update -o Dir::Etc::sourcelist=sources.list.d/fishaudio.list -o Dir::Etc::sourceparts=-
+          sudo apt-get install -y "fishaudio=${TAG#v}"
+          test "$(/usr/bin/fa --version)" = "fishaudio ${TAG#v}"
+          /usr/bin/fishaudio api list --json > /dev/null
+          sudo apt-get remove -y fishaudio
