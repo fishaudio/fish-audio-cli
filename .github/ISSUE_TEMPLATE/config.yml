@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/fishaudio/fish-audio-cli/security/advisories/new
+    about: Share a suspected vulnerability with the maintainers in a private report.
+  - name: CLI troubleshooting
+    url: https://docs.fish.audio/cli/troubleshooting
+    about: Check exit codes, authentication errors and how to recover an interrupted request.
