@@ -3064,6 +3064,39 @@
             ],
             "default": null
           },
+          "callback_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "callback_requested": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "callback_time_stated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "caller_id_withheld": {
             "anyOf": [
               {
@@ -3160,6 +3193,17 @@
               "outbound"
             ],
             "type": "string"
+          },
+          "do_not_call_requested": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "duration_seconds": {
             "anyOf": [
@@ -15714,6 +15758,37 @@
         },
         "description": "Request forbidden -- authorization will not help"
       },
+      "429": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "The user has sent too many requests in a given amount of time (\"rate limiting\")"
+      },
       "503": {
         "content": {
           "application/json": {
@@ -22173,6 +22248,39 @@
                 ],
                 "default": null
               },
+              "callback_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "callback_requested": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "callback_time_stated": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "caller_id_withheld": {
                 "anyOf": [
                   {
@@ -22269,6 +22377,17 @@
                   "outbound"
                 ],
                 "type": "string"
+              },
+              "do_not_call_requested": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "duration_seconds": {
                 "anyOf": [
