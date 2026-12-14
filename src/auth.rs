@@ -100,12 +100,28 @@ fn invalid_credentials() -> anyhow::Error {
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub(crate) fn http() -> Result<Client> {
-    Ok(Client::builder()
+pub(crate) fn user_agent() -> String {
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        arch => arch,
+    };
+    format!(
+        "fish-audio-cli/{} ({}; {arch})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS
+    )
+}
+
+// Signed downloads may be hosted outside the Fish Audio API.
+pub(crate) fn download_client() -> reqwest::blocking::ClientBuilder {
+    Client::builder()
         .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none())
         .timeout(HTTP_TIMEOUT)
-        .build()?)
+}
+
+pub(crate) fn http() -> Result<Client> {
+    Ok(download_client().user_agent(user_agent()).build()?)
 }
 pub(crate) fn checked(result: reqwest::Result<Response>, step: &str) -> Result<Response> {
     let res = result.map_err(|_| {

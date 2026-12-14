@@ -469,3 +469,25 @@ fn parse_id(s: &str) -> Result<String, String> {
 fn valid_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
+
+#[cfg(test)]
+fn assert_api_agent(request: &tiny_http::Request) {
+    let arch = if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else {
+        std::env::consts::ARCH
+    };
+    let expected = format!(
+        "fish-audio-cli/{} ({}; {})",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        arch
+    );
+    let agents: Vec<_> = request
+        .headers()
+        .iter()
+        .filter(|h| h.field.equiv("User-Agent"))
+        .map(|h| h.value.as_str())
+        .collect();
+    assert_eq!(agents, [expected.as_str()]);
+}

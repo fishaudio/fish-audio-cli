@@ -109,6 +109,10 @@ On Windows run `py -3 scripts/install.py`. The installer builds one executable, 
 
 Add the installation root's `bin` directory to PATH. The installer uses `--root`, `CARGO_INSTALL_ROOT`, `CARGO_HOME`, or `~/.cargo`, in that order. Use the same root when upgrading or when running `scripts/install.py --uninstall`.
 
+## Request metadata
+
+Fish Audio API requests and WebSocket handshakes include the CLI version, operating system and CPU architecture in the standard `User-Agent` header, for example `fish-audio-cli/0.1.2 (macos; arm64)`. Fish Audio uses these fields in server logs to understand API usage and diagnose failures. The CLI sends no separate analytics requests or local command history. The optional update check described above is independent of API usage.
+
 ## Sign in
 
 ```sh
@@ -490,8 +494,8 @@ python3 scripts/check_catalog.py /tmp/fishaudio-openapi.json
 Set the package version in `Cargo.toml`, update `Cargo.lock` and merge the reviewed change into `main`. Once the regression workflow passes for that commit, push its version tag. For example, from the tested commit:
 
 ```sh
-git tag -a v0.1.1 -m "Fish Audio CLI 0.1.1"
-git push origin refs/tags/v0.1.1
+git tag -a v0.1.2 -m "Fish Audio CLI 0.1.2"
+git push origin refs/tags/v0.1.2
 ```
 
 The Release workflow verifies the main regression and security jobs for the exact commit, scans for secrets and known dependency vulnerabilities, then checks that the tag matches the package version and points to a commit on `main`. It builds and runs the packaged executable on each target, then publishes the archives, `SHA256SUMS`, installers and update metadata to GitHub Releases.

@@ -44,6 +44,7 @@ fn paid_request_uses_device_key_directly_and_saves_only_playable_audio() {
                 .unwrap()
                 .unwrap();
             assert_eq!(req.url(), path);
+            crate::assert_api_agent(&req);
             assert!(
                 req.headers()
                     .iter()
@@ -61,7 +62,7 @@ fn paid_request_uses_device_key_directly_and_saves_only_playable_audio() {
             );
             req.respond(Response::from_data(body)).unwrap();
         });
-        let c = Client::builder().no_proxy().build().unwrap();
+        let c = auth::http().unwrap();
         let result = generate(
             &c,
             &base,
@@ -180,6 +181,7 @@ fn headless_balance_and_tts_use_the_team_key() {
                 .unwrap();
             assert_eq!(req.method().as_str(), method);
             assert_eq!(req.url(), path);
+            crate::assert_api_agent(&req);
             assert!(req.headers().iter().any(
                 |h| h.field.equiv("Authorization") && h.value.as_str() == "Bearer fixture-key"
             ));
@@ -198,7 +200,7 @@ fn headless_balance_and_tts_use_the_team_key() {
             req.respond(Response::from_data(response)).unwrap();
         }
     });
-    let client = Client::builder().no_proxy().build().unwrap();
+    let client = auth::http().unwrap();
     let credential = Credential::ApiKey("fixture-key".into(), None);
     let balance = fetch_balance(&client, &base, &credential).unwrap();
     assert_eq!(

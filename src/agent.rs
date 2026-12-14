@@ -681,7 +681,10 @@ fn dispatch(api: &Api, name: &str, m: &ArgMatches, op: Option<&Operation>) -> Re
         let url = Url::parse(string(track, "url")?)?;
         ensure!(url.scheme() == "https", "Invalid recording URL");
         // Signed media URL uses no team credentials. Do not include it in error diagnostics.
-        let mut audio = auth::checked(api.client.get(url).send(), "Download recording")?;
+        let mut audio = auth::checked(
+            auth::download_client().build()?.get(url).send(),
+            "Download recording",
+        )?;
         let dir = dest
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
