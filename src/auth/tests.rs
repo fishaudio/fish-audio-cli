@@ -39,6 +39,7 @@ fn browser_exchange_sends_the_pkce_verifier() {
             .unwrap()
             .unwrap();
         assert_eq!(req.url(), "/oauth/token");
+        crate::assert_api_agent(&req);
         let mut body = String::new();
         req.as_reader().read_to_string(&mut body).unwrap();
         let params: HashMap<_, _> = url::form_urlencoded::parse(body.as_bytes()).collect();
@@ -50,7 +51,7 @@ fn browser_exchange_sends_the_pkce_verifier() {
     });
     let mut challenge = String::new();
     let creds = browser_grant(
-        &Client::builder().no_proxy().build().unwrap(),
+        &http().unwrap(),
         &issuer,
         USE,
         Duration::from_secs(5),

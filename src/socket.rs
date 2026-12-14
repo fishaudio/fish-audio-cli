@@ -12,6 +12,7 @@ pub(crate) async fn connect(
 ) -> Result<WebSocket> {
     // reqwest handles the same proxy discovery and native trust roots as the HTTP endpoints.
     let client = reqwest::Client::builder()
+        .user_agent(auth::user_agent())
         .http1_only()
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
@@ -93,4 +94,28 @@ pub(crate) async fn connect(
         .into_websocket()
         .await
         .with_context(|| format!("Invalid {operation} handshake."))
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn websocket_handshake_uses_the_same_client_identity() {
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    let issuer = format!("http://{}", server.server_addr());
+    let listener = std::thread::spawn(move || {
+        let req = server
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        crate::assert_api_agent(&req);
+        assert!(req.headers().iter().any(
+            |h| h.field.equiv("Upgrade") && h.value.as_str().eq_ignore_ascii_case("websocket")
+        ));
+        req.respond(tiny_http::Response::empty(401)).unwrap();
+    });
+    assert!(
+        connect(&issuer, "/v1/tts/live", "fixture", "s3-pro", "TTS")
+            .await
+            .is_err()
+    );
+    listener.join().unwrap();
 }
