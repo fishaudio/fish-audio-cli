@@ -1,0 +1,36 @@
+name: Bug report
+description: Report a reproducible problem with the CLI or installer.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. [Report security vulnerabilities privately](https://github.com/fishaudio/fish-audio-cli/security/advisories/new).
+        Use sample data. Remove keys, tokens, signed URLs, account details and private audio.
+  - type: input
+    id: environment
+    attributes:
+      label: CLI version and platform
+      description: Include the output of `fa --version`, your operating system and how you installed the CLI. If installation failed, give the installer and platform.
+      placeholder: "macOS on Apple silicon, installed with install.sh"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include the smallest command that reproduces the issue. For authentication problems, specify browser login or an environment key without sharing the credential.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Describe what happened. Include the exit code and a redacted error message if available.
+    validations:
+      required: true

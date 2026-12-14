@@ -1,0 +1,22 @@
+name: Feature request
+description: Suggest a new command or an improvement to an existing workflow.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check the [command reference](https://docs.fish.audio/cli/reference) for existing options.
+        This issue is public. Use fictional examples and leave out credentials and private data.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe the task, where you run the CLI and what gets in your way today.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What would a good result look like?
+      description: A sample command and its expected output can help. For automation, mention any JSON or exit status requirements.
+    validations:
+      required: true

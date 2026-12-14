@@ -2,6 +2,8 @@
 
 Use `fishaudio` or `fa` to sign in to Fish Audio, check team API credit, find public voices, generate and play speech, and browse the public API catalog.
 
+[Quickstart](https://docs.fish.audio/cli/quickstart) · [Command reference](https://docs.fish.audio/cli/reference) · [Troubleshooting](https://docs.fish.audio/cli/troubleshooting)
+
 [Contributing](CONTRIBUTING.md) · [Report a security issue](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
 
 Run `fa licenses` offline to read the project license and dependency notices, including source links.
