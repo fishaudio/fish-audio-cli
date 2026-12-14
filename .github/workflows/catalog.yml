@@ -1,0 +1,21 @@
+name: Public API contract
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the published specification without changing the snapshot
+        run: |
+          curl -fsS --retry 3 https://docs.fish.audio/api-reference/openapi.json -o "$RUNNER_TEMP/openapi.json"
+          python3 scripts/check_catalog.py "$RUNNER_TEMP/openapi.json"

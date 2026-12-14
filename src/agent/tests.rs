@@ -124,7 +124,7 @@ fn every_named_operation_sends_its_declared_arguments() {
         }
         reader.join().unwrap();
     });
-    assert_eq!(seen.len(), 91);
+    assert_eq!(seen.len(), 95);
 }
 
 #[test]
@@ -374,6 +374,7 @@ fn project_pull_force_diff_exit_code_and_declarative_new_resources() {
         "team_id": "team-1",
         "revision": "rev-1",
         "config": {
+            "mode": "pipeline",
             "prompt": {"first_message": "Hello"},
             "tools": {"tool_ids": []}
         },
@@ -387,6 +388,7 @@ fn project_pull_force_diff_exit_code_and_declarative_new_resources() {
         "team_id": "team-1",
         "revision": "rev-2",
         "config": {
+            "mode": "realtime",
             "prompt": {"first_message": "Hi there"},
             "tools": {"tool_ids": ["tool-srv-1"]}
         },
@@ -483,6 +485,7 @@ fn project_pull_force_diff_exit_code_and_declarative_new_resources() {
             let patch: Value = serde_json::from_reader(r.as_reader()).unwrap();
             assert_eq!(patch["config"]["tools"]["tool_ids"], json!(["tool-srv-1"]));
             assert_eq!(patch["test_ids"], json!(["test-srv-1"]));
+            assert_eq!(patch["config"]["mode"], "realtime");
             assert_eq!(patch["config"]["prompt"]["first_message"], "Hi there");
             r.respond(Reply::from_string(updated_clone.to_string()))
                 .unwrap();
@@ -522,6 +525,7 @@ fn project_pull_force_diff_exit_code_and_declarative_new_resources() {
         // Edit agent.json with prompt change + declarative new:lookup & new:smoke
         let mut edited: Value =
             serde_json::from_slice(&fs::read(project_dir.join("agent.json")).unwrap()).unwrap();
+        edited["config"]["mode"] = json!("realtime");
         edited["config"]["prompt"]["first_message"] = json!("Hi there");
         edited["config"]["tools"]["tool_ids"] = json!(["new:lookup"]);
         edited["tools"]["new:lookup"] = json!({
@@ -555,6 +559,7 @@ fn project_pull_force_diff_exit_code_and_declarative_new_resources() {
         assert_eq!(pushed.data["created_tests"]["new:smoke"], "test-srv-1");
         let canonical: Value =
             serde_json::from_slice(&fs::read(project_dir.join("agent.json")).unwrap()).unwrap();
+        assert_eq!(canonical["config"]["mode"], "realtime");
         assert_eq!(canonical["revision"], "rev-2");
         assert!(canonical["tools"]["tool-srv-1"].is_object());
         assert!(canonical["tools"]["new:lookup"].is_null());
@@ -571,4 +576,41 @@ fn project_pull_force_diff_exit_code_and_declarative_new_resources() {
             && list_human.contains("v2")
             && list_human.contains("Total: 1")
     );
+}
+
+#[test]
+fn disclosure_files_and_private_preview_are_discoverable() {
+    let root = commands(Command::new("agent"));
+    for (cmd, method, path) in [
+        ("list-disclosure-clips", "GET", "/v1/agent/disclosure-clips"),
+        (
+            "create-disclosure-clip",
+            "POST",
+            "/v1/agent/disclosure-clips",
+        ),
+        (
+            "delete-disclosure-clip",
+            "DELETE",
+            "/v1/agent/disclosure-clips/{asset_id}",
+        ),
+        (
+            "preview-background-sound",
+            "GET",
+            "/v1/agent/background-sounds/{asset_id}/preview",
+        ),
+    ] {
+        let op = operations().iter().find(|op| op.command == cmd).unwrap();
+        assert_eq!((op.method.as_str(), op.path.as_str()), (method, path));
+        if cmd != "list-disclosure-clips" {
+            assert!(root.clone().try_get_matches_from(["agent", cmd]).is_err());
+        }
+    }
+    let output = output_for(
+        "preview-background-sound",
+        json!({"url":"https://example.invalid/private", "expires_at":"2030-01-01"}),
+    )
+    .unwrap();
+    assert!(!output.human.contains("example.invalid"));
+    assert!(output.human.contains("2030-01-01"));
+    assert_eq!(output.data["url"], "https://example.invalid/private");
 }

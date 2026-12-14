@@ -2,6 +2,10 @@
 
 Use `fishaudio` or `fa` to sign in to Fish Audio, check team API credit, find public voices, generate and play speech, and browse the public API catalog.
 
+[Contributing](CONTRIBUTING.md) · [Report a security issue](SECURITY.md) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
+
+Run `fa licenses` offline to read the project license and dependency notices, including source links.
+
 ## Install precompiled binaries
 
 The installer selects the binary for your platform and verifies its SHA-256 checksum. macOS and glibc-based Linux share one installer for ARM64 and x86-64. Windows x64 uses PowerShell.
@@ -60,7 +64,7 @@ Windows PowerShell:
 gh release download -R fishaudio/fish-audio-cli -p install.ps1; if ($LASTEXITCODE) { throw 'Installer download failed' }; & .\install.ps1 -GitHubCli
 ```
 
-To upgrade, repeat the line in a fresh directory. To pin a release, pass its tag (for example `v0.1.0`) to `gh release download` and the matching version to the installer with `--version` or `-Version`.
+To upgrade, repeat the line in a fresh directory. To pin a release, pass its tag (for example `v0.1.1`) to `gh release download` and the matching version to the installer with `--version` or `-Version`.
 
 The default install directory is `~/.local/bin`. Override the installation root with `FISHAUDIO_INSTALL_ROOT` or the installer's `--root` / `-Root` option. When installing from a release mirror, use `FISHAUDIO_RELEASE_BASE_URL` or `--base-url` / `-BaseUrl` and omit the GitHub CLI flag. To uninstall, run the same script with `--uninstall` on macOS/Linux or `-Uninstall` on Windows.
 
@@ -88,7 +92,7 @@ The API catalog works offline. Login opens your browser to select a team. The fi
 fa update --check
 fa update --check --json
 fa update
-fa update --version 0.1.0 --force
+fa update --version 0.1.1 --force
 ```
 
 `fa update` (alias `fa self-update`) queries the latest release, verifies `SHA256SUMS` before extracting, runs a `--version` sanity check on the staged binary, and replaces the installation atomically while preserving the `fa` alias. Set `FISHAUDIO_RELEASE_BASE_URL` to point `fa update` at an internal mirror or local release directory. Set `FISHAUDIO_UPDATE_CHECK=1` to enable an optional 24-hour cached update notice on interactive terminals (never printed in `--json` or `--jsonl` modes).
@@ -416,6 +420,10 @@ The report contains the individual runs in `.batch.runs`. A cancelled run, a res
 
 ### Phone calls, sessions and recordings
 
+For recorded disclosures, run `fa agent create-disclosure-clip --file disclosure.wav --json` and set `config.prompt.disclosure.mode` to `audio` and `config.prompt.disclosure.audio_asset_id` to the returned ID. Inspect clips with `fa agent list-disclosure-clips`. After `fa agent delete-disclosure-clip ASSET_ID`, affected agents speak the disclosure text. Use `fa agent preview-background-sound ASSET_ID --json` for a temporary audio URL. Keep the URL out of logs.
+
+Call mode defaults to `pipeline`. For teams enabled for realtime preview, set `config.mode` to `realtime` for supported English calls. Tests and unsupported calls continue to use the pipeline.
+
 Use `fa agent --help` to discover commands for phone numbers, SIP, sessions, knowledge, integrations and testing. Each operation lists its path arguments, options and input fields. Use `--body FILE` or `--body -` for JSON. File uploads take a local path.
 
 ```sh
@@ -479,19 +487,19 @@ python3 scripts/check_catalog.py /tmp/fishaudio-openapi.json
 
 ### Publish a release
 
-Set the package version in `Cargo.toml`, update `Cargo.lock` and push the commit to `main`. Once the regression workflow passes for that commit, push its version tag. For example, from the tested commit:
+Set the package version in `Cargo.toml`, update `Cargo.lock` and merge the reviewed change into `main`. Once the regression workflow passes for that commit, push its version tag. For example, from the tested commit:
 
 ```sh
-git tag -a v0.1.0 -m "Fish Audio CLI 0.1.0"
-git push origin refs/tags/v0.1.0
+git tag -a v0.1.1 -m "Fish Audio CLI 0.1.1"
+git push origin refs/tags/v0.1.1
 ```
 
-The Release workflow checks that the tag matches the package version and points to a commit on `main`. It builds and runs the packaged executable on each target, then publishes the archives, `SHA256SUMS`, installers and update metadata to GitHub Releases.
+The Release workflow verifies the main regression and security jobs for the exact commit, scans for secrets and known dependency vulnerabilities, then checks that the tag matches the package version and points to a commit on `main`. It builds and runs the packaged executable on each target, then publishes the archives, `SHA256SUMS`, installers and update metadata to GitHub Releases.
 
 ### Publish to Homebrew and APT
 
 Stable tag releases also produce native amd64 and arm64 Debian packages. The [package workflow](.github/workflows/distribute.yml) syncs the latest public stable release, using its published checksums and archives. It skips internal repositories. For initial setup:
 
-1. Install a dedicated GitHub App with Contents read/write access on `fishaudio/homebrew-tap` and `fishaudio/apt` only. Allow it to push to their default `main` branches. Set the CLI repository variable `DISTRIBUTION_APP_CLIENT_ID` and the Actions secret `DISTRIBUTION_APP_PRIVATE_KEY` for this app.
-2. Store a dedicated ASCII-armored, noninteractive OpenPGP signing key in the CLI repository secret `APT_SIGNING_KEY`. Keep a secure backup. Enable GitHub Pages on the root of the APT repository's `main` branch. The first sync publishes the public key. A different key requires an explicit rotation.
+1. Install a dedicated GitHub App with Contents read/write access on `fishaudio/homebrew-tap` and `fishaudio/apt` only. Allow it to push to their default `main` branches. Set the CLI repository variable `DISTRIBUTION_APP_CLIENT_ID` for this app. Restrict the `distribution` GitHub environment to `main` and protected `v*` tags. Store `DISTRIBUTION_APP_PRIVATE_KEY` in that environment.
+2. Store a dedicated ASCII-armored, noninteractive OpenPGP signing key in the same environment as `APT_SIGNING_KEY`. Keep a secure backup. Enable GitHub Pages on the root of the APT repository's `main` branch. The first sync publishes the public key. A different key requires an explicit rotation.
 3. Run **Publish package repositories** from `main` after making the release public, or to retry a failed sync. Both channels can be retried independently. Verify the formula and the signed APT index after Pages deployment before announcing availability.

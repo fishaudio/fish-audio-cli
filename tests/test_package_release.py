@@ -72,13 +72,13 @@ class PackageReleaseTest(unittest.TestCase):
 
             with tarfile.open(tar_path, "r:gz") as tf:
                 names = tf.getnames()
-                self.assertEqual(names, ["fishaudio", "LICENSE", "README.md"])
+                self.assertEqual(names, ["fishaudio", "LICENSE", "THIRD_PARTY_NOTICES.txt", "README.md"])
                 bin_info = tf.getmember("fishaudio")
                 self.assertEqual(bin_info.mode, 0o755)
                 self.assertEqual(bin_info.mtime, 0)
 
             with zipfile.ZipFile(zip_path, "r") as zf:
-                self.assertEqual(zf.namelist(), ["fishaudio.exe", "LICENSE", "README.md"])
+                self.assertEqual(zf.namelist(), ["fishaudio.exe", "LICENSE", "THIRD_PARTY_NOTICES.txt", "README.md"])
                 self.assertEqual(zf.read("fishaudio.exe"), b"MZ\x90\x00fake-windows-pe")
 
             sums_text = sums_path.read_text(encoding="utf-8")

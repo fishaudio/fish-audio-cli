@@ -193,8 +193,8 @@
             {
               "enum": [
                 "public",
-                "unlist",
-                "private"
+                "private",
+                "unlist"
               ],
               "type": "string"
             },
@@ -501,8 +501,7 @@
       "200",
       "400",
       "401",
-      "403",
-      "503"
+      "403"
     ],
     "command": "list"
   },
@@ -519,8 +518,7 @@
       "401",
       "403",
       "409",
-      "422",
-      "503"
+      "422"
     ],
     "command": "create",
     "body_required": true,
@@ -551,8 +549,7 @@
       "204",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "delete"
   },
@@ -575,8 +572,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "get"
   },
@@ -602,8 +598,7 @@
       "401",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ],
     "command": "update",
     "body_required": true,
@@ -640,8 +635,7 @@
       "401",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ],
     "command": "clone",
     "body_required": false,
@@ -668,8 +662,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "get-draft-config"
   },
@@ -696,12 +689,12 @@
       "403",
       "404",
       "409",
-      "422",
-      "503"
+      "422"
     ],
     "command": "update-draft-config",
     "body_required": true,
     "body_fields": [
+      "mode",
       "prompt",
       "voice",
       "asr",
@@ -790,8 +783,7 @@
       "400",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "list-deployments"
   },
@@ -816,8 +808,7 @@
       "403",
       "404",
       "422",
-      "429",
-      "503"
+      "429"
     ],
     "command": "test-custom-llm-endpoint"
   },
@@ -844,8 +835,7 @@
       "403",
       "404",
       "409",
-      "422",
-      "503"
+      "422"
     ],
     "command": "publish",
     "body_required": false,
@@ -903,8 +893,7 @@
       "400",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "list-test-batches"
   },
@@ -945,8 +934,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "get-test-batch"
   },
@@ -980,8 +968,7 @@
       "401",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ],
     "command": "update-test-batch",
     "body_required": true,
@@ -1016,8 +1003,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "cancel-test-batch"
   },
@@ -1040,8 +1026,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "list-test-tools"
   },
@@ -1069,8 +1054,7 @@
       "402",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ],
     "command": "run-tests",
     "body_required": false,
@@ -1110,8 +1094,7 @@
       "400",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "detach-test"
   },
@@ -1143,8 +1126,7 @@
       "400",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "attach-test"
   },
@@ -1222,8 +1204,7 @@
       "400",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "list-agent-versions"
   },
@@ -1254,8 +1235,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "get-agent-version"
   },
@@ -1289,8 +1269,7 @@
       "401",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ],
     "command": "update-version-labels",
     "body_required": true,
@@ -1330,8 +1309,7 @@
       "403",
       "404",
       "409",
-      "422",
-      "503"
+      "422"
     ],
     "command": "rollback",
     "body_required": false,
@@ -1449,8 +1427,7 @@
       "400",
       "401",
       "403",
-      "502",
-      "503"
+      "502"
     ],
     "command": "search-available-phone-numbers"
   },
@@ -1463,8 +1440,7 @@
     "responses": [
       "200",
       "401",
-      "403",
-      "503"
+      "403"
     ],
     "command": "list-background-sounds"
   },
@@ -1481,8 +1457,7 @@
       "400",
       "401",
       "403",
-      "422",
-      "503"
+      "422"
     ],
     "command": "create-background-sound",
     "body_required": true,
@@ -1509,10 +1484,89 @@
       "204",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "delete-background-sound"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/background-sounds/{asset_id}/preview",
+    "summary": "Preview Background Sound",
+    "parameters": [
+      {
+        "name": "asset_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404"
+    ],
+    "command": "preview-background-sound"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/disclosure-clips",
+    "summary": "List Disclosure Clips",
+    "parameters": [],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403"
+    ],
+    "command": "list-disclosure-clips"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/disclosure-clips",
+    "summary": "Create Disclosure Clip",
+    "parameters": [],
+    "request_types": [
+      "multipart/form-data"
+    ],
+    "responses": [
+      "201",
+      "400",
+      "401",
+      "403",
+      "422"
+    ],
+    "command": "create-disclosure-clip",
+    "body_required": true,
+    "body_fields": [
+      "file"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/disclosure-clips/{asset_id}",
+    "summary": "Delete Disclosure Clip",
+    "parameters": [
+      {
+        "name": "asset_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404"
+    ],
+    "command": "delete-disclosure-clip"
   },
   {
     "method": "GET",
@@ -1596,8 +1650,7 @@
       "200",
       "400",
       "401",
-      "403",
-      "503"
+      "403"
     ],
     "command": "list-integration-connections"
   },
@@ -1614,8 +1667,7 @@
       "401",
       "403",
       "422",
-      "429",
-      "503"
+      "429"
     ],
     "command": "create-integration-connection",
     "body_required": true,
@@ -1646,8 +1698,7 @@
       "401",
       "403",
       "404",
-      "409",
-      "503"
+      "409"
     ],
     "command": "delete-integration-connection"
   },
@@ -1670,8 +1721,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "get-integration-connection"
   },
@@ -1697,8 +1747,7 @@
       "401",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ],
     "command": "update-integration-connection",
     "body_required": true,
@@ -1734,8 +1783,7 @@
       "204",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "detach-integration-connection-from-agent"
   },
@@ -1769,8 +1817,7 @@
       "401",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ],
     "command": "attach-integration-connection-to-agent",
     "body_required": true,
@@ -1804,8 +1851,7 @@
       "403",
       "404",
       "422",
-      "429",
-      "503"
+      "429"
     ],
     "command": "replace-integration-connection-token",
     "body_required": true,
@@ -1822,8 +1868,7 @@
     "responses": [
       "200",
       "401",
-      "403",
-      "503"
+      "403"
     ],
     "command": "list-integration-providers"
   },
@@ -1892,8 +1937,7 @@
       "200",
       "400",
       "401",
-      "403",
-      "503"
+      "403"
     ],
     "command": "list-knowledge-folders"
   },
@@ -1910,8 +1954,7 @@
       "401",
       "403",
       "409",
-      "422",
-      "503"
+      "422"
     ],
     "command": "create-knowledge-folder",
     "body_required": true,
@@ -1938,8 +1981,7 @@
       "204",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "delete-knowledge-folder"
   },
@@ -1966,8 +2008,7 @@
       "403",
       "404",
       "409",
-      "422",
-      "503"
+      "422"
     ],
     "command": "rename-knowledge-folder",
     "body_required": true,
@@ -2074,8 +2115,7 @@
       "200",
       "400",
       "401",
-      "403",
-      "503"
+      "403"
     ],
     "command": "list-knowledge-sources"
   },
@@ -2093,8 +2133,7 @@
       "401",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ],
     "command": "create-knowledge-source",
     "body_required": true,
@@ -2125,8 +2164,7 @@
       "204",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "delete-knowledge-source"
   },
@@ -2149,8 +2187,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "get-knowledge-source"
   },
@@ -2177,8 +2214,7 @@
       "401",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ],
     "command": "update-knowledge-source",
     "body_required": true,
@@ -2208,8 +2244,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "list-agents-using-knowledge-source"
   },
@@ -2222,8 +2257,7 @@
     "responses": [
       "200",
       "401",
-      "403",
-      "503"
+      "403"
     ],
     "command": "list-llm-models"
   },
@@ -2262,8 +2296,7 @@
       "409",
       "422",
       "429",
-      "502",
-      "503"
+      "502"
     ],
     "command": "create-phone-call",
     "body_required": true,
@@ -2378,8 +2411,7 @@
       "400",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "list-phone-numbers"
   },
@@ -2399,8 +2431,7 @@
       "404",
       "409",
       "422",
-      "502",
-      "503"
+      "502"
     ],
     "command": "purchase-or-import-phone-number",
     "body_required": true,
@@ -2439,8 +2470,7 @@
       "401",
       "403",
       "404",
-      "409",
-      "503"
+      "409"
     ],
     "command": "release-phone-number"
   },
@@ -2463,8 +2493,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "get-phone-number"
   },
@@ -2492,8 +2521,7 @@
       "404",
       "409",
       "422",
-      "502",
-      "503"
+      "502"
     ],
     "command": "update-phone-number",
     "body_required": true,
@@ -2529,8 +2557,7 @@
       "404",
       "409",
       "422",
-      "502",
-      "503"
+      "502"
     ],
     "command": "update-sip-number-config",
     "body_required": true,
@@ -2812,8 +2839,7 @@
       "200",
       "400",
       "401",
-      "403",
-      "503"
+      "403"
     ],
     "command": "list-agent-sessions"
   },
@@ -2851,8 +2877,7 @@
       "404",
       "409",
       "429",
-      "502",
-      "503"
+      "502"
     ],
     "command": "create-agent-session",
     "body_required": true,
@@ -2909,8 +2934,7 @@
       "401",
       "403",
       "404",
-      "502",
-      "503"
+      "502"
     ],
     "command": "get-agent-session"
   },
@@ -2936,8 +2960,7 @@
       "404",
       "409",
       "410",
-      "429",
-      "503"
+      "429"
     ],
     "command": "rerun-session-analysis"
   },
@@ -2961,8 +2984,7 @@
       "401",
       "403",
       "404",
-      "502",
-      "503"
+      "502"
     ],
     "command": "end-agent-session"
   },
@@ -2988,8 +3010,7 @@
       "404",
       "409",
       "429",
-      "502",
-      "503"
+      "502"
     ],
     "command": "listen-to-live-agent-session"
   },
@@ -3014,8 +3035,7 @@
       "403",
       "404",
       "410",
-      "502",
-      "503"
+      "502"
     ],
     "command": "get-agent-session-recording"
   },
@@ -3028,8 +3048,7 @@
     "responses": [
       "200",
       "401",
-      "403",
-      "503"
+      "403"
     ],
     "command": "list-templates"
   },
@@ -3052,8 +3071,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "get-template"
   },
@@ -3122,8 +3140,7 @@
       "200",
       "400",
       "401",
-      "403",
-      "503"
+      "403"
     ],
     "command": "list-test-folders"
   },
@@ -3140,8 +3157,7 @@
       "401",
       "403",
       "409",
-      "422",
-      "503"
+      "422"
     ],
     "command": "create-test-folder",
     "body_required": true,
@@ -3168,8 +3184,7 @@
       "204",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "delete-test-folder"
   },
@@ -3196,8 +3211,7 @@
       "403",
       "404",
       "409",
-      "422",
-      "503"
+      "422"
     ],
     "command": "rename-test-folder",
     "body_required": true,
@@ -3364,8 +3378,7 @@
       "400",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "list-test-runs"
   },
@@ -3388,8 +3401,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "get-test-run"
   },
@@ -3422,8 +3434,7 @@
       "400",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "get-test-settings"
   },
@@ -3459,8 +3470,7 @@
       "401",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ],
     "command": "update-test-settings",
     "body_required": true,
@@ -3606,8 +3616,7 @@
       "400",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "list-tests"
   },
@@ -3624,8 +3633,7 @@
       "400",
       "401",
       "403",
-      "422",
-      "503"
+      "422"
     ],
     "command": "create-test",
     "body_required": true,
@@ -3666,8 +3674,7 @@
       "204",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "delete-test"
   },
@@ -3690,8 +3697,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "get-test"
   },
@@ -3717,8 +3723,7 @@
       "401",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ],
     "command": "update-test",
     "body_required": true,
@@ -3839,8 +3844,7 @@
       "400",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "list-tools"
   },
@@ -3856,8 +3860,7 @@
       "201",
       "401",
       "403",
-      "422",
-      "503"
+      "422"
     ],
     "command": "create-tool",
     "body_required": true,
@@ -3901,8 +3904,7 @@
       "401",
       "403",
       "404",
-      "409",
-      "503"
+      "409"
     ],
     "command": "delete-tool"
   },
@@ -3925,8 +3927,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "get-tool"
   },
@@ -3953,8 +3954,7 @@
       "401",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ],
     "command": "update-tool",
     "body_required": true,
@@ -3996,8 +3996,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "list-agents-using-tool"
   },
@@ -4021,8 +4020,7 @@
       "400",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "disable-tool-signing"
   },
@@ -4046,8 +4044,7 @@
       "400",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "revoke-previous-tool-signing-secret"
   },
@@ -4074,8 +4071,7 @@
       "401",
       "403",
       "404",
-      "409",
-      "503"
+      "409"
     ],
     "command": "rotate-tool-signing-secret",
     "body_required": true,
@@ -4108,8 +4104,7 @@
       "403",
       "404",
       "422",
-      "429",
-      "503"
+      "429"
     ],
     "command": "test-tool",
     "body_required": false,
@@ -4126,8 +4121,7 @@
     "responses": [
       "200",
       "401",
-      "403",
-      "503"
+      "403"
     ],
     "command": "list-whatsapp-accounts"
   },
@@ -4146,8 +4140,7 @@
       "404",
       "409",
       "422",
-      "502",
-      "503"
+      "502"
     ],
     "command": "connect-whatsapp-number",
     "body_required": true,
@@ -4181,8 +4174,7 @@
       "204",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "disconnect-whatsapp-account"
   },
@@ -4205,8 +4197,7 @@
       "200",
       "401",
       "403",
-      "404",
-      "503"
+      "404"
     ],
     "command": "get-whatsapp-account"
   },
@@ -4510,10 +4501,8 @@
     "responses": [
       "200",
       "400",
-      "401",
       "403",
-      "422",
-      "503"
+      "422"
     ]
   },
   {
@@ -4526,10 +4515,8 @@
     ],
     "responses": [
       "201",
-      "401",
       "403",
-      "422",
-      "503"
+      "422"
     ],
     "body_required": true,
     "input": {
@@ -4561,10 +4548,8 @@
     "request_types": [],
     "responses": [
       "204",
-      "401",
       "403",
-      "404",
-      "503"
+      "404"
     ]
   },
   {
@@ -4584,10 +4569,8 @@
     "request_types": [],
     "responses": [
       "200",
-      "401",
       "403",
-      "404",
-      "503"
+      "404"
     ]
   },
   {
@@ -4609,12 +4592,10 @@
     ],
     "responses": [
       "200",
-      "401",
       "403",
       "404",
       "409",
-      "422",
-      "503"
+      "422"
     ],
     "body_required": true,
     "input": {
@@ -4702,11 +4683,9 @@
     "responses": [
       "200",
       "400",
-      "401",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ]
   },
   {
@@ -4728,12 +4707,10 @@
     ],
     "responses": [
       "201",
-      "401",
       "403",
       "404",
       "409",
-      "422",
-      "503"
+      "422"
     ],
     "body_required": true,
     "input": {
@@ -4772,11 +4749,9 @@
     "request_types": [],
     "responses": [
       "204",
-      "401",
       "403",
       "404",
-      "409",
-      "503"
+      "409"
     ]
   },
   {
@@ -4804,10 +4779,8 @@
     "request_types": [],
     "responses": [
       "200",
-      "401",
       "403",
-      "404",
-      "503"
+      "404"
     ]
   },
   {
@@ -4847,11 +4820,9 @@
     "request_types": [],
     "responses": [
       "200",
-      "401",
       "403",
       "404",
-      "422",
-      "503"
+      "422"
     ]
   },
   {

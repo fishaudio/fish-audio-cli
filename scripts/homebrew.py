@@ -37,6 +37,7 @@ def formula(tag: str, checksums: str) -> str:
         lines.extend(["  end", ""])
     return "\n".join(lines) + """
   def install
+    doc.install "LICENSE", "THIRD_PARTY_NOTICES.txt"
     bin.install "fishaudio"
     bin.install_symlink "fishaudio" => "fa"
     (share/"fishaudio").mkpath

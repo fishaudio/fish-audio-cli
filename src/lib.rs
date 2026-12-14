@@ -126,6 +126,8 @@ Playback uses your default audio output. Press Ctrl-C to stop.")]
         #[command(subcommand)]
         action: Api,
     },
+    /// Show the license and third-party notices offline
+    Licenses,
     /// Check for new CLI releases or update this installation in place
     #[command(visible_alias = "self-update")]
     Update(update::Args),
@@ -369,7 +371,10 @@ pub fn run() -> ExitCode {
     let json_errors = cli.json
         || matches!(&cli.command, Command::Duplex{action:duplex::Action::Converse(args)} if args.jsonl)
         || matches!(&cli.command,Command::Asr(args) if args.jsonl);
-    let show_update_notice = !matches!(&cli.command, Command::Update(_) | Command::Play { .. });
+    let show_update_notice = !matches!(
+        &cli.command,
+        Command::Licenses | Command::Update(_) | Command::Play { .. }
+    );
     let result: Result<Option<Output>> = match cli.command {
         Command::Audit {
             action: AuditCommand::List(args),
@@ -398,6 +403,14 @@ pub fn run() -> ExitCode {
         Command::Tts(args) => production::tts(*args, cli.json),
         Command::Play { file } => media::play_local(&file, cli.json),
         Command::Api { action } => catalog::execute(action).map(Some),
+        Command::Licenses => {
+            let license = include_str!("../LICENSE");
+            let notices = include_str!("../THIRD_PARTY_NOTICES.txt");
+            Ok(Some(Output::new(
+                serde_json::json!({"license": license, "third_party": notices}),
+                format!("{license}\n{notices}"),
+            )))
+        }
         Command::Update(args) => update::execute(args, cli.json).map(Some),
         Command::Auth {
             action: Auth::Token { .. },

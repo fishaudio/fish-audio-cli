@@ -112,6 +112,7 @@ def package_tar_gz(binary: Path, archive_path: Path, repo_root: Path) -> None:
     files = [
         (binary, "fishaudio", 0o755),
         (repo_root / "LICENSE", "LICENSE", 0o644),
+        (repo_root / "THIRD_PARTY_NOTICES.txt", "THIRD_PARTY_NOTICES.txt", 0o644),
         (repo_root / "README.md", "README.md", 0o644),
     ]
     raw_tar = io.BytesIO()
@@ -138,6 +139,7 @@ def package_zip(binary: Path, archive_path: Path, repo_root: Path) -> None:
     files = [
         (binary, "fishaudio.exe", 0o755),
         (repo_root / "LICENSE", "LICENSE", 0o644),
+        (repo_root / "THIRD_PARTY_NOTICES.txt", "THIRD_PARTY_NOTICES.txt", 0o644),
         (repo_root / "README.md", "README.md", 0o644),
     ]
     with zipfile.ZipFile(archive_path, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:

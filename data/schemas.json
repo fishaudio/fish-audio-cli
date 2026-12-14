@@ -33,7 +33,7 @@
             "items": {
               "$ref": "#/components/schemas/AgentAnalysisDataField"
             },
-            "maxItems": 20,
+            "maxItems": 50,
             "type": "array"
           },
           "summary": {
@@ -482,6 +482,154 @@
         },
         "type": "object"
       },
+      "AgentDisclosureClipEntity": {
+        "properties": {
+          "_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "duration_seconds": {
+            "type": "number"
+          },
+          "name": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "_id",
+          "name",
+          "duration_seconds",
+          "size_bytes",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "AgentDisclosureConfig": {
+        "properties": {
+          "audio_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "mode": {
+            "default": "off",
+            "enum": [
+              "off",
+              "text",
+              "audio"
+            ],
+            "type": "string"
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "text": {
+            "default": "",
+            "type": "string"
+          },
+          "voice_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "type": "object"
+      },
+      "AgentDisclosurePatch": {
+        "additionalProperties": false,
+        "properties": {
+          "audio_asset_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "off",
+                  "text",
+                  "audio"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "speed": {
+            "anyOf": [
+              {
+                "maximum": 2,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "voice_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "type": "object"
+      },
       "AgentEchoGuard": {
         "properties": {
           "phone_inbound": {
@@ -812,6 +960,7 @@
               "google/gemini-4-neon-priority",
               "google/gemini-2.5-flash",
               "google/gemma-4-26b-a4b-it",
+              "anthropic/claude-haiku-5.5",
               "anthropic/claude-haiku-4.5",
               "anthropic/claude-sonnet-4.6",
               "anthropic/claude-sonnet-5.5",
@@ -953,6 +1102,7 @@
                   "google/gemini-4-neon-priority",
                   "google/gemini-2.5-flash",
                   "google/gemma-4-26b-a4b-it",
+                  "anthropic/claude-haiku-5.5",
                   "anthropic/claude-haiku-4.5",
                   "anthropic/claude-sonnet-4.6",
                   "anthropic/claude-sonnet-5.5",
@@ -1054,6 +1204,7 @@
                   "google/gemini-4-neon-priority",
                   "google/gemini-2.5-flash",
                   "google/gemma-4-26b-a4b-it",
+                  "anthropic/claude-haiku-5.5",
                   "anthropic/claude-haiku-4.5",
                   "anthropic/claude-sonnet-4.6",
                   "anthropic/claude-sonnet-5.5",
@@ -1410,6 +1561,9 @@
       },
       "AgentPromptConfigView": {
         "properties": {
+          "disclosure": {
+            "$ref": "#/components/schemas/AgentDisclosureConfig"
+          },
           "first_message": {
             "default": "Hi! Thanks for calling — how can I help you today?",
             "type": "string"
@@ -1726,6 +1880,10 @@
             ],
             "default": null
           },
+          "output_limit_reached": {
+            "default": false,
+            "type": "boolean"
+          },
           "status": {
             "enum": [
               "queued",
@@ -2013,11 +2171,19 @@
       "AgentSessionEngineRef": {
         "properties": {
           "engine": {
-            "enum": [
-              "fish_tts",
-              "live3"
-            ],
-            "type": "string"
+            "anyOf": [
+              {
+                "enum": [
+                  "fish_tts",
+                  "live3"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "realtime",
+                "type": "string"
+              }
+            ]
           },
           "tts_model": {
             "anyOf": [
@@ -6969,7 +7135,7 @@
                 "items": {
                   "$ref": "#/components/schemas/PublicAgentAnalysisDataField"
                 },
-                "maxItems": 20,
+                "maxItems": 50,
                 "type": "array"
               },
               {
@@ -7195,6 +7361,14 @@
           "llm": {
             "$ref": "#/components/schemas/AgentLLMConfigRedacted"
           },
+          "mode": {
+            "default": "pipeline",
+            "enum": [
+              "pipeline",
+              "realtime"
+            ],
+            "type": "string"
+          },
           "prompt": {
             "$ref": "#/components/schemas/AgentPromptConfigView"
           },
@@ -7306,6 +7480,21 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/PublicAgentLLMPatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pipeline",
+                  "realtime"
+                ],
+                "type": "string"
               },
               {
                 "type": "null"
@@ -8296,6 +8485,7 @@
                   "google/gemini-4-neon-priority",
                   "google/gemini-2.5-flash",
                   "google/gemma-4-26b-a4b-it",
+                  "anthropic/claude-haiku-5.5",
                   "anthropic/claude-haiku-4.5",
                   "anthropic/claude-sonnet-4.6",
                   "anthropic/claude-sonnet-5.5",
@@ -8409,6 +8599,7 @@
                   "google/gemini-4-neon-priority",
                   "google/gemini-2.5-flash",
                   "google/gemma-4-26b-a4b-it",
+                  "anthropic/claude-haiku-5.5",
                   "anthropic/claude-haiku-4.5",
                   "anthropic/claude-sonnet-4.6",
                   "anthropic/claude-sonnet-5.5",
@@ -8447,6 +8638,17 @@
       "PublicAgentPromptPatch": {
         "additionalProperties": false,
         "properties": {
+          "disclosure": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentDisclosurePatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "first_message": {
             "anyOf": [
               {
@@ -11853,6 +12055,7 @@
               "google/gemini-4-neon-priority",
               "google/gemini-2.5-flash",
               "google/gemma-4-26b-a4b-it",
+              "anthropic/claude-haiku-5.5",
               "anthropic/claude-haiku-4.5",
               "anthropic/claude-sonnet-4.6",
               "anthropic/claude-sonnet-5.5",
@@ -12152,6 +12355,18 @@
                   "agent_number",
                   "original_caller"
                 ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "unpaid_release_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
                 "type": "string"
               },
               {
@@ -12661,6 +12876,21 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/PublicAgentLLMPatch"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pipeline",
+                  "realtime"
+                ],
+                "type": "string"
               },
               {
                 "type": "null"
@@ -13863,8 +14093,12 @@
               },
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
-            ]
+            ],
+            "default": null
           },
           "title": {
             "anyOf": [
@@ -13882,8 +14116,8 @@
               {
                 "enum": [
                   "public",
-                  "unlist",
-                  "private"
+                  "private",
+                  "unlist"
                 ],
                 "type": "string"
               },
@@ -13931,8 +14165,12 @@
               },
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
-            ]
+            ],
+            "default": null
           },
           "title": {
             "anyOf": [
@@ -13950,8 +14188,8 @@
               {
                 "enum": [
                   "public",
-                  "unlist",
-                  "private"
+                  "private",
+                  "unlist"
                 ],
                 "type": "string"
               },
@@ -13999,8 +14237,12 @@
               },
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
-            ]
+            ],
+            "default": null
           },
           "title": {
             "anyOf": [
@@ -14018,8 +14260,8 @@
               {
                 "enum": [
                   "public",
-                  "unlist",
-                  "private"
+                  "private",
+                  "unlist"
                 ],
                 "type": "string"
               },
@@ -14067,8 +14309,12 @@
               },
               {
                 "type": "string"
+              },
+              {
+                "type": "null"
               }
-            ]
+            ],
+            "default": null
           },
           "title": {
             "anyOf": [
@@ -14086,8 +14332,8 @@
               {
                 "enum": [
                   "public",
-                  "unlist",
-                  "private"
+                  "private",
+                  "unlist"
                 ],
                 "type": "string"
               },
@@ -14249,8 +14495,15 @@
             "type": "boolean"
           },
           "generate_sample": {
-            "default": false,
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "tags": {
             "anyOf": [
@@ -14379,8 +14632,15 @@
             "type": "boolean"
           },
           "generate_sample": {
-            "default": false,
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "tags": {
             "anyOf": [
@@ -14509,8 +14769,15 @@
             "type": "boolean"
           },
           "generate_sample": {
-            "default": false,
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "tags": {
             "anyOf": [
@@ -14639,8 +14906,15 @@
             "type": "boolean"
           },
           "generate_sample": {
-            "default": false,
-            "type": "boolean"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "tags": {
             "anyOf": [
@@ -14843,6 +15117,20 @@
       }
     },
     "POST /v1/agent/background-sounds": {
+      "multipart/form-data": {
+        "properties": {
+          "file": {
+            "format": "binary",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "type": "object"
+      }
+    },
+    "POST /v1/agent/disclosure-clips": {
       "multipart/form-data": {
         "properties": {
           "file": {
@@ -15555,37 +15843,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/agent/agents/{agent_id}/tests/{test_id}": {
@@ -15716,37 +15973,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/agent/background-sounds/{asset_id}": {
@@ -15846,8 +16072,14 @@
           }
         },
         "description": "Nothing matches the given URI"
+      }
+    },
+    "DELETE /v1/agent/disclosure-clips/{asset_id}": {
+      "204": {
+        "content": {},
+        "description": "Request fulfilled, nothing follows"
       },
-      "503": {
+      "401": {
         "content": {
           "application/json": {
             "properties": {
@@ -15876,7 +16108,69 @@
             "type": "object"
           }
         },
-        "description": "The server cannot process the request due to a high load"
+        "description": "No permission -- see authorization schemes"
+      },
+      "403": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request forbidden -- authorization will not help"
+      },
+      "404": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Nothing matches the given URI"
       }
     },
     "DELETE /v1/agent/integration-connections/{connection_id}": {
@@ -16007,37 +16301,6 @@
           }
         },
         "description": "Request conflict"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/agent/integration-connections/{connection_id}/agents/{agent_id}": {
@@ -16137,37 +16400,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/agent/knowledge-folders/{folder_id}": {
@@ -16267,37 +16499,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/agent/knowledge-sources/{source_id}": {
@@ -16397,37 +16598,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/agent/phone-numbers/{phone_number_id}": {
@@ -16558,37 +16728,6 @@
           }
         },
         "description": "Request conflict"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/agent/test-folders/{folder_id}": {
@@ -16688,37 +16827,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/agent/tests/{test_id}": {
@@ -16818,37 +16926,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/agent/tools/{tool_id}": {
@@ -16979,37 +17056,6 @@
           }
         },
         "description": "Request conflict"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/agent/tools/{tool_id}/signing-secret": {
@@ -17174,37 +17220,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/agent/tools/{tool_id}/signing-secret/previous": {
@@ -17369,37 +17384,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/agent/whatsapp-accounts/{account_id}": {
@@ -17499,74 +17483,12 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/pronunciation-dictionaries/{dictionary_id}": {
       "204": {
         "content": {},
         "description": "Request fulfilled, nothing follows"
-      },
-      "401": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "No permission -- see authorization schemes"
       },
       "403": {
         "content": {
@@ -17629,74 +17551,12 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "DELETE /v1/pronunciation-dictionaries/{dictionary_id}/versions/{version_id}": {
       "204": {
         "content": {},
         "description": "Request fulfilled, nothing follows"
-      },
-      "401": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "No permission -- see authorization schemes"
       },
       "403": {
         "content": {
@@ -17790,37 +17650,6 @@
           }
         },
         "description": "Request conflict"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /apikey/self": {
@@ -18579,37 +18408,6 @@
           }
         },
         "description": "Request forbidden -- authorization will not help"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/agents/{agent_id}": {
@@ -18823,37 +18621,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/agents/{agent_id}/config": {
@@ -18887,6 +18654,14 @@
               },
               "llm": {
                 "$ref": "#/components/schemas/AgentLLMConfigRedacted"
+              },
+              "mode": {
+                "default": "pipeline",
+                "enum": [
+                  "pipeline",
+                  "realtime"
+                ],
+                "type": "string"
               },
               "prompt": {
                 "$ref": "#/components/schemas/AgentPromptConfigView"
@@ -19021,37 +18796,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/agents/{agent_id}/deployments": {
@@ -19223,37 +18967,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/agents/{agent_id}/test-batches": {
@@ -19414,37 +19127,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/agents/{agent_id}/test-batches/{batch_id}": {
@@ -19666,37 +19348,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/agents/{agent_id}/test-tools": {
@@ -19811,37 +19462,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/agents/{agent_id}/versions": {
@@ -20013,37 +19633,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/agents/{agent_id}/versions/{version_number}": {
@@ -20194,37 +19783,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/agents/{agent_id}/widget": {
@@ -20476,37 +20034,6 @@
           }
         },
         "description": "Invalid responses from another server/proxy"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/background-sounds": {
@@ -20594,8 +20121,31 @@
           }
         },
         "description": "Request forbidden -- authorization will not help"
+      }
+    },
+    "GET /v1/agent/background-sounds/{asset_id}/preview": {
+      "200": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "expires_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "url",
+              "expires_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request fulfilled, document follows"
       },
-      "503": {
+      "401": {
         "content": {
           "application/json": {
             "properties": {
@@ -20624,7 +20174,156 @@
             "type": "object"
           }
         },
-        "description": "The server cannot process the request due to a high load"
+        "description": "No permission -- see authorization schemes"
+      },
+      "403": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request forbidden -- authorization will not help"
+      },
+      "404": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Nothing matches the given URI"
+      }
+    },
+    "GET /v1/agent/disclosure-clips": {
+      "200": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "disclosure_clips": {
+                "items": {
+                  "$ref": "#/components/schemas/AgentDisclosureClipEntity"
+                },
+                "type": "array"
+              },
+              "total": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "disclosure_clips",
+              "total"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request fulfilled, document follows"
+      },
+      "401": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "No permission -- see authorization schemes"
+      },
+      "403": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request forbidden -- authorization will not help"
       }
     },
     "GET /v1/agent/integration-connections": {
@@ -20765,37 +20464,6 @@
           }
         },
         "description": "Request forbidden -- authorization will not help"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/integration-connections/{connection_id}": {
@@ -21014,37 +20682,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/integration-providers": {
@@ -21154,37 +20791,6 @@
           }
         },
         "description": "Request forbidden -- authorization will not help"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/knowledge-folders": {
@@ -21325,37 +20931,6 @@
           }
         },
         "description": "Request forbidden -- authorization will not help"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/knowledge-sources": {
@@ -21496,37 +21071,6 @@
           }
         },
         "description": "Request forbidden -- authorization will not help"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/knowledge-sources/{source_id}": {
@@ -21691,37 +21235,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/knowledge-sources/{source_id}/agents": {
@@ -21840,37 +21353,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/llm-models": {
@@ -21954,37 +21436,6 @@
           }
         },
         "description": "Request forbidden -- authorization will not help"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/phone-numbers": {
@@ -22156,37 +21607,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/phone-numbers/{phone_number_id}": {
@@ -22380,6 +21800,18 @@
                 ],
                 "default": null
               },
+              "unpaid_release_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "updated_at": {
                 "format": "date-time",
                 "type": "string"
@@ -22528,37 +21960,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/sessions": {
@@ -22699,37 +22100,6 @@
           }
         },
         "description": "Request forbidden -- authorization will not help"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/sessions/{session_id}": {
@@ -23348,37 +22718,6 @@
           }
         },
         "description": "Invalid responses from another server/proxy"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/sessions/{session_id}/recording": {
@@ -23607,37 +22946,6 @@
           }
         },
         "description": "Invalid responses from another server/proxy"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/templates": {
@@ -23721,37 +23029,6 @@
           }
         },
         "description": "Request forbidden -- authorization will not help"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/templates/{key}": {
@@ -24042,37 +23319,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/test-folders": {
@@ -24213,37 +23459,6 @@
           }
         },
         "description": "Request forbidden -- authorization will not help"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/test-runs": {
@@ -24415,37 +23630,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/test-runs/{run_id}": {
@@ -24549,37 +23733,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/test-settings": {
@@ -24730,37 +23883,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/tests": {
@@ -24932,37 +24054,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/tests/{test_id}": {
@@ -25218,37 +24309,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/tools": {
@@ -25420,37 +24480,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/tools/{tool_id}": {
@@ -25689,37 +24718,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/tools/{tool_id}/agents": {
@@ -25838,37 +24836,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/whatsapp-accounts": {
@@ -25956,37 +24923,6 @@
           }
         },
         "description": "Request forbidden -- authorization will not help"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/agent/whatsapp-accounts/{account_id}": {
@@ -26158,37 +25094,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/audit-logs": {
@@ -26488,37 +25393,6 @@
         },
         "description": "Bad request syntax or unsupported method"
       },
-      "401": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "No permission -- see authorization schemes"
-      },
       "403": {
         "content": {
           "application/json": {
@@ -26580,37 +25454,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/pronunciation-dictionaries/{dictionary_id}": {
@@ -26685,37 +25528,6 @@
         },
         "description": "Request fulfilled, document follows"
       },
-      "401": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "No permission -- see authorization schemes"
-      },
       "403": {
         "content": {
           "application/json": {
@@ -26777,37 +25589,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/pronunciation-dictionaries/{dictionary_id}/versions": {
@@ -26887,37 +25668,6 @@
         },
         "description": "Bad request syntax or unsupported method"
       },
-      "401": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "No permission -- see authorization schemes"
-      },
       "403": {
         "content": {
           "application/json": {
@@ -27010,37 +25760,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/pronunciation-dictionaries/{dictionary_id}/versions/{version_id}": {
@@ -27107,37 +25826,6 @@
         },
         "description": "Request fulfilled, document follows"
       },
-      "401": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "No permission -- see authorization schemes"
-      },
       "403": {
         "content": {
           "application/json": {
@@ -27199,37 +25887,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/pronunciation-dictionaries/{dictionary_id}/versions/{version_id}/compare": {
@@ -27271,37 +25928,6 @@
           }
         },
         "description": "Request fulfilled, document follows"
-      },
-      "401": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "No permission -- see authorization schemes"
       },
       "403": {
         "content": {
@@ -27395,37 +26021,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "GET /v1/tts/live/with-timestamp": {
@@ -28389,37 +26984,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PATCH /v1/agent/agents/{agent_id}/config": {
@@ -28453,6 +27017,14 @@
               },
               "llm": {
                 "$ref": "#/components/schemas/AgentLLMConfigRedacted"
+              },
+              "mode": {
+                "default": "pipeline",
+                "enum": [
+                  "pipeline",
+                  "realtime"
+                ],
+                "type": "string"
               },
               "prompt": {
                 "$ref": "#/components/schemas/AgentPromptConfigView"
@@ -28649,37 +27221,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PATCH /v1/agent/agents/{agent_id}/test-batches/{batch_id}": {
@@ -28932,37 +27473,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PATCH /v1/agent/agents/{agent_id}/versions/{version_number}": {
@@ -29140,37 +27650,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PATCH /v1/agent/integration-connections/{connection_id}": {
@@ -29420,37 +27899,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PATCH /v1/agent/knowledge-folders/{folder_id}": {
@@ -29642,37 +28090,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PATCH /v1/agent/knowledge-sources/{source_id}": {
@@ -29899,37 +28316,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PATCH /v1/agent/phone-numbers/{phone_number_id}": {
@@ -30115,6 +28501,18 @@
                       "agent_number",
                       "original_caller"
                     ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "unpaid_release_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
                     "type": "string"
                   },
                   {
@@ -30364,37 +28762,6 @@
           }
         },
         "description": "Invalid responses from another server/proxy"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PATCH /v1/agent/test-folders/{folder_id}": {
@@ -30586,37 +28953,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PATCH /v1/agent/test-settings": {
@@ -30798,37 +29134,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PATCH /v1/agent/tests/{test_id}": {
@@ -31115,37 +29420,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PATCH /v1/agent/tools/{tool_id}": {
@@ -31446,37 +29720,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PATCH /v1/pronunciation-dictionaries/{dictionary_id}": {
@@ -31550,37 +29793,6 @@
           }
         },
         "description": "Request fulfilled, document follows"
-      },
-      "401": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "No permission -- see authorization schemes"
       },
       "403": {
         "content": {
@@ -31705,37 +29917,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /apikey/revoke": {
@@ -32391,37 +30572,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/agents/{agent_id}/clone": {
@@ -32666,37 +30816,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/agents/{agent_id}/llm/custom/test": {
@@ -32955,37 +31074,6 @@
           }
         },
         "description": "The user has sent too many requests in a given amount of time (\"rate limiting\")"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/agents/{agent_id}/publish": {
@@ -33202,37 +31290,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/agents/{agent_id}/test-batches/{batch_id}/cancel": {
@@ -33454,37 +31511,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/agents/{agent_id}/tests/run": {
@@ -33799,37 +31825,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/agents/{agent_id}/versions/{version_number}/rollback": {
@@ -34011,37 +32006,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/background-sounds": {
@@ -34201,8 +32165,43 @@
           }
         },
         "description": ""
+      }
+    },
+    "POST /v1/agent/disclosure-clips": {
+      "201": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "_id": {
+                "type": "string"
+              },
+              "created_at": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "duration_seconds": {
+                "type": "number"
+              },
+              "name": {
+                "type": "string"
+              },
+              "size_bytes": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "_id",
+              "name",
+              "duration_seconds",
+              "size_bytes",
+              "created_at"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Document created, URL follows"
       },
-      "503": {
+      "400": {
         "content": {
           "application/json": {
             "properties": {
@@ -34231,7 +32230,100 @@
             "type": "object"
           }
         },
-        "description": "The server cannot process the request due to a high load"
+        "description": "Bad request syntax or unsupported method"
+      },
+      "401": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "No permission -- see authorization schemes"
+      },
+      "403": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request forbidden -- authorization will not help"
+      },
+      "422": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": ""
       }
     },
     "POST /v1/agent/integration-connections": {
@@ -34481,37 +32573,6 @@
           }
         },
         "description": "The user has sent too many requests in a given amount of time (\"rate limiting\")"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/knowledge-folders": {
@@ -34672,37 +32733,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/knowledge-sources": {
@@ -34929,37 +32959,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/phone-calls": {
@@ -35231,37 +33230,6 @@
           }
         },
         "description": "Invalid responses from another server/proxy"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/phone-numbers": {
@@ -35447,6 +33415,18 @@
                       "agent_number",
                       "original_caller"
                     ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "unpaid_release_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
                     "type": "string"
                   },
                   {
@@ -35727,37 +33707,6 @@
           }
         },
         "description": "Invalid responses from another server/proxy"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/sessions": {
@@ -36045,37 +33994,6 @@
           }
         },
         "description": "Invalid responses from another server/proxy"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/sessions/{session_id}/analysis/rerun": {
@@ -36116,6 +34034,10 @@
                   }
                 ],
                 "default": null
+              },
+              "output_limit_reached": {
+                "default": false,
+                "type": "boolean"
               },
               "status": {
                 "enum": [
@@ -36336,37 +34258,6 @@
           }
         },
         "description": "The user has sent too many requests in a given amount of time (\"rate limiting\")"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/sessions/{session_id}/end": {
@@ -36497,37 +34388,6 @@
           }
         },
         "description": "Invalid responses from another server/proxy"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/sessions/{session_id}/listen": {
@@ -36749,37 +34609,6 @@
           }
         },
         "description": "Invalid responses from another server/proxy"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/test-folders": {
@@ -36940,37 +34769,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/tests": {
@@ -37257,37 +35055,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/tools": {
@@ -37526,37 +35293,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/tools/{tool_id}/signing-secret/rotate": {
@@ -37734,37 +35470,6 @@
           }
         },
         "description": "Request conflict"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/tools/{tool_id}/test": {
@@ -38009,37 +35714,6 @@
           }
         },
         "description": "The user has sent too many requests in a given amount of time (\"rate limiting\")"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/agent/whatsapp-accounts": {
@@ -38304,37 +35978,6 @@
           }
         },
         "description": "Invalid responses from another server/proxy"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/asr": {
@@ -39008,37 +36651,6 @@
         },
         "description": "Document created, URL follows"
       },
-      "401": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "No permission -- see authorization schemes"
-      },
       "403": {
         "content": {
           "application/json": {
@@ -39100,37 +36712,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/pronunciation-dictionaries/{dictionary_id}/versions": {
@@ -39196,37 +36777,6 @@
           }
         },
         "description": "Document created, URL follows"
-      },
-      "401": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "No permission -- see authorization schemes"
       },
       "403": {
         "content": {
@@ -39351,37 +36901,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "POST /v1/tts": {
@@ -39954,37 +37473,6 @@
           }
         },
         "description": "Nothing matches the given URI"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PUT /v1/agent/integration-connections/{connection_id}/agents/{agent_id}": {
@@ -40182,37 +37670,6 @@
           }
         },
         "description": ""
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PUT /v1/agent/integration-connections/{connection_id}/credentials": {
@@ -40493,37 +37950,6 @@
           }
         },
         "description": "The user has sent too many requests in a given amount of time (\"rate limiting\")"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     },
     "PUT /v1/agent/phone-numbers/{phone_number_id}/sip-config": {
@@ -40709,6 +38135,18 @@
                       "agent_number",
                       "original_caller"
                     ],
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "unpaid_release_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
                     "type": "string"
                   },
                   {
@@ -40958,37 +38396,6 @@
           }
         },
         "description": "Invalid responses from another server/proxy"
-      },
-      "503": {
-        "content": {
-          "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
-          }
-        },
-        "description": "The server cannot process the request due to a high load"
       }
     }
   }

@@ -76,6 +76,13 @@ pub(crate) fn commands(mut root: Command) -> Command {
         .after_help("Examples:\n  fa agent phone search --country-code US --json\n  fa agent call start --help\n  fa agent call recording --help\n  fa agent list --json\n  fa agent pull AGENT_ID --dir my-agent\n  fa agent diff --dir my-agent\n  fa agent push --dir my-agent\n  fa agent check AGENT_ID --use-api-key --json > check.json &&\n  jq -e .publish_body check.json > publish.json &&\n  fa agent publish AGENT_ID --body publish.json --use-api-key\n  fa agent rollback AGENT_ID VERSION");
     for op in operations() {
         let mut cmd = Command::new(op.command.clone()).about(op.summary.clone());
+        cmd = match op.command.as_str() {
+            "preview-background-sound" => cmd.after_help("Use --json to receive the temporary audio URL and expires_at. Keep the signed URL out of logs."),
+            "create-disclosure-clip" => cmd.after_help("Upload MP3, WAV, OGG or M4A (up to 10 MB and 90 seconds). Set prompt.disclosure.mode to audio and prompt.disclosure.audio_asset_id to the returned ID."),
+            "delete-disclosure-clip" => cmd.after_help("Agents referencing this clip will speak their disclosure text on subsequent calls."),
+            "update-draft-config" => cmd.after_help("Call mode defaults to pipeline. The realtime preview requires team access and supports English calls. Agent tests still use the pipeline."),
+            _ => cmd,
+        };
         for p in &op.parameters {
             let a = if p.location == "path" {
                 pos(&p.name)
@@ -298,6 +305,10 @@ fn render_agent_human(name: &str, data: &Value) -> Option<String> {
             .find_map(|k| data.get(*k).and_then(Value::as_array))
     };
     match name {
+        "preview-background-sound" => Some(format!(
+            "Preview ready until {}. Use --json to retrieve the private URL.",
+            one_line(s_field(data, &["expires_at"]).unwrap_or("expiry"))
+        )),
         "list" => {
             let rows = items(&["items", "agents"])?;
             if rows.is_empty() {

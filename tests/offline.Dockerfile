@@ -4,7 +4,7 @@ COPY Cargo.toml Cargo.lock build.rs ./
 COPY src/bin/fishaudio.rs src/bin/fishaudio.rs
 RUN cargo fetch --locked
 
-COPY LICENSE README.md ./
+COPY LICENSE THIRD_PARTY_NOTICES.txt README.md ./
 COPY src/ src/
 COPY data/ data/
 COPY tests/ tests/

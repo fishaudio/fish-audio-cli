@@ -252,7 +252,11 @@ impl Call {
         } else {
             req
         };
-        send(req, method)
+        let mut output = send(req, method)?;
+        if self.path == "/v1/agent/background-sounds/{asset_id}/preview" {
+            output.human = "Use --json to retrieve the private preview URL.".into();
+        }
+        Ok(output)
     }
 }
 

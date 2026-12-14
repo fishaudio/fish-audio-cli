@@ -896,3 +896,39 @@ fn update_check_self_replace_redirect_and_checksum_rejection() {
     shutdown.store(true, Ordering::Relaxed);
     let _ = handle.join();
 }
+
+#[test]
+fn offline_licenses_and_agent_contracts() {
+    let invoke = |args: &[&str]| -> Value {
+        let result = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .args(args)
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{args:?}");
+        serde_json::from_slice(&result.stdout).unwrap()
+    };
+    let licenses = invoke(&["licenses"]);
+    assert!(
+        licenses["license"]
+            .as_str()
+            .unwrap()
+            .contains("Apache License")
+    );
+    assert_eq!(
+        licenses["third_party"],
+        include_str!("../THIRD_PARTY_NOTICES.txt")
+    );
+    let catalog = invoke(&["api", "list"]);
+    assert_eq!(catalog.as_array().unwrap().len(), 122);
+    let config = invoke(&[
+        "api",
+        "show",
+        "PATCH",
+        "/v1/agent/agents/{agent_id}/config",
+        "--schema",
+    ]);
+    let schema = config["request_schema"].to_string();
+    assert!(schema.contains("realtime") && schema.contains("pipeline"));
+    assert!(config["response_schema"]["content"].get("503").is_none());
+}

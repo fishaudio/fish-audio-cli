@@ -18,6 +18,7 @@ tar -xzf "$release_dir/fishaudio-$tag-$target.tar.gz" -C "$build/pkg/usr/bin" fi
 ln -s fishaudio "$build/pkg/usr/bin/fa"
 touch "$build/pkg/usr/share/fishaudio/apt"
 install -Dm644 LICENSE "$build/pkg/usr/share/doc/fishaudio/copyright"
+install -Dm644 THIRD_PARTY_NOTICES.txt "$build/pkg/usr/share/doc/fishaudio/THIRD_PARTY_NOTICES.txt"
 cd "$build"
 touch debian/control
 dependencies=$(dpkg-shlibdeps -O pkg/usr/bin/fishaudio)
