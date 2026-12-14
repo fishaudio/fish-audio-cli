@@ -1,0 +1,163 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build (defaults to Cargo.toml version)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: version
+        name: Verify release version and main ancestry
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="v$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            [[ "$GITHUB_REF_NAME" == "$tag" ]] || { echo "::error::Tag must match $tag from Cargo.toml"; exit 1; }
+            git merge-base --is-ancestor HEAD origin/main || { echo "::error::Release commit must be on main"; exit 1; }
+          fi
+          [[ -z "$REQUESTED_TAG" || "${REQUESTED_TAG#v}" == "${tag#v}" ]] || { echo "::error::Requested version must match $tag"; exit 1; }
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            os: macos-15
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-24.04-arm
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and package release archive
+        shell: bash
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python scripts/package_release.py --target "${{ matrix.target }}" --version "$TAG" --out-dir dist
+      - name: Run the packaged CLI on its native platform
+        shell: python
+        run: |
+          from pathlib import Path
+          import subprocess, tarfile, tempfile, zipfile
+          with tempfile.TemporaryDirectory() as work:
+              archive, = Path("dist/download").glob("*/*")
+              if archive.suffix == ".zip":
+                  with zipfile.ZipFile(archive) as package:
+                      package.extract("fishaudio.exe", work)
+                  exe = Path(work, "fishaudio.exe")
+              else:
+                  with tarfile.open(archive) as package:
+                      package.extract("fishaudio", work, filter="data")
+                  exe = Path(work, "fishaudio")
+              version = archive.parent.name.removeprefix("v")
+              assert subprocess.check_output([exe, "--version"], text=True).strip() == f"fishaudio {version}"
+              subprocess.run([exe, "api", "list", "--json"], check=True, stdout=subprocess.DEVNULL)
+      - name: Package and test Debian installation
+        if: runner.os == 'Linux' && !contains(needs.validate.outputs.tag, '-')
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          bash scripts/package_deb.sh "$TAG" "${{ matrix.target }}"
+          sudo dpkg -i dist/download/"$TAG"/*.deb
+          test "$(/usr/bin/fa --version)" = "fishaudio ${TAG#v}"
+          /usr/bin/fishaudio api list --json > /dev/null
+          if /usr/bin/fa update --force 2>error.log; then exit 1; fi
+          grep -F 'sudo apt update' error.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.target }}
+          path: dist/download
+          if-no-files-found: error
+
+  publish:
+    permissions:
+      contents: write
+    needs: [validate, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist/download
+      - name: Finalize SHA256SUMS, latest.json and installers
+        shell: bash
+        env:
+          TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          python scripts/package_release.py --finalize --version "$TAG" --out-dir dist
+          (cd "dist/download/$TAG" && sha256sum -c SHA256SUMS)
+          if [[ "$TAG" != *-* ]]; then
+            python scripts/homebrew.py "$TAG" "dist/download/$TAG/SHA256SUMS" > dist/fishaudio.rb
+            ruby -c dist/fishaudio.rb
+          fi
+      - name: Publish GitHub Release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.validate.outputs.tag }}
+        run: |
+          set -euo pipefail
+          options=()
+          if [[ "$RELEASE_TAG" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "$RELEASE_TAG" "${options[@]}" \
+            "dist/download/$RELEASE_TAG"/* \
+            dist/install.sh \
+            dist/install.ps1 \
+            dist/latest.json \
+            --title "Fish Audio CLI $RELEASE_TAG" \
+            --verify-tag \
+            --generate-notes
+
+  distribute:
+    if: github.event_name == 'push' && !contains(github.ref_name, '-')
+    needs: publish
+    uses: ./.github/workflows/distribute.yml
+    secrets:
+      DISTRIBUTION_APP_PRIVATE_KEY: ${{ secrets.DISTRIBUTION_APP_PRIVATE_KEY }}
+      APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}

@@ -1,0 +1,15 @@
+**
+!Cargo.toml
+!Cargo.lock
+!build.rs
+!LICENSE
+!README.md
+!src/
+!src/**
+!data/
+!data/**
+!tests/
+!tests/**
+!scripts/
+!scripts/**
+**/__pycache__/

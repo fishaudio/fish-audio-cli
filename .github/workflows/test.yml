@@ -1,0 +1,77 @@
+name: CLI regression tests
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Run offline CLI regression suite
+        run: docker build --progress=plain -f tests/offline.Dockerfile .
+
+  native-macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - run: cargo fetch --locked
+      - name: Run native tests with loopback-only networking
+        run: |
+          sandbox-exec -p '(version 1)(allow default)(deny network-outbound)(allow network-outbound (remote ip "localhost:*"))' /bin/bash -ec '
+            cargo fmt --all -- --check
+            cargo clippy --offline --locked --all-targets -- -D warnings
+            cargo test --offline --locked
+            python3 -m unittest discover -s tests -p "test_*.py"
+          '
+      - name: Install the local package through Homebrew
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_ANALYTICS: "1"
+        run: |
+          set -euo pipefail
+          cargo build --offline --locked
+          tag="v$(target/debug/fishaudio --version | cut -d' ' -f2)"
+          target=$(rustc -vV | awk '/^host:/ {print $2}')
+          python3 scripts/package_release.py --target "$target" --binary target/debug/fishaudio --skip-hygiene --finalize
+          directory="$PWD/dist/download/$tag"
+          tap="$(brew --repository)/Library/Taps/fishaudio/homebrew-tap"
+          git init -q "$tap"
+          mkdir -p "$tap/Formula"
+          for other in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-gnu x86_64-unknown-linux-gnu; do
+            if [[ "$other" != "$target" ]]; then
+              printf '%064d  fishaudio-%s-%s.tar.gz\n' 0 "$tag" "$other" >> "$directory/SHA256SUMS"
+            fi
+          done
+          python3 scripts/homebrew.py "$tag" "$directory/SHA256SUMS" |
+            sed "s|https://github.com/fishaudio/fish-audio-cli/releases/download/$tag|file://$directory|g" > "$tap/Formula/fishaudio.rb"
+          brew install fishaudio/tap/fishaudio
+          test "$(fa --version)" = "fishaudio ${tag#v}"
+          fishaudio api list --json > /dev/null
+          if fa update --force 2>error.log; then exit 1; fi
+          grep -F 'brew upgrade' error.log
+          brew uninstall fishaudio/tap/fishaudio
+
+  native-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Run Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Run Rust test suite
+        run: cargo test --locked
+      - name: Run Python script tests
+        run: python -m unittest discover -s tests -p "test_*.py"

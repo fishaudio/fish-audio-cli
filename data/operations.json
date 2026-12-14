@@ -1,0 +1,5066 @@
+[
+  {
+    "method": "POST",
+    "path": "/apikey/revoke",
+    "summary": "Revoke publicly exposed API keys",
+    "parameters": [],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "202",
+      "422",
+      "429"
+    ],
+    "body_required": true,
+    "input": {
+      "application/json": {
+        "fields": [
+          "credentials",
+          "source",
+          "url"
+        ],
+        "required": [
+          "credentials"
+        ]
+      }
+    },
+    "description": "Anyone holding an API key's plaintext can permanently revoke it here.\nNo authentication is required; Authorization headers are ignored.\nValid requests always return the same empty 202, whether or not any\nkey matched. The creator and shared team's owner receive a security\nnotice. Invalid bodies return 422; each IP is limited to 60 requests\nper hour (429). Source and URL are logged for attribution only."
+  },
+  {
+    "method": "GET",
+    "path": "/apikey/self",
+    "summary": "Introspect the calling API key.",
+    "parameters": [],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "503"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/model",
+    "summary": "List Models",
+    "parameters": [
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 10,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "description": "Page size"
+      },
+      {
+        "name": "page_number",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 1,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "description": "Page number"
+      },
+      {
+        "name": "title",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Search term. Matches the voice title, description and tags; with self, the title only."
+      },
+      {
+        "name": "tag",
+        "in": "query",
+        "required": false,
+        "repeatable": true,
+        "schema": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Tag to filter models"
+      },
+      {
+        "name": "self",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        },
+        "description": "If True, return models owned by the active workspace"
+      },
+      {
+        "name": "author_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Author ID to filter public models; ignored if self is True"
+      },
+      {
+        "name": "language",
+        "in": "query",
+        "required": false,
+        "repeatable": true,
+        "schema": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Language to filter models"
+      },
+      {
+        "name": "title_language",
+        "in": "query",
+        "required": false,
+        "repeatable": true,
+        "schema": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Title language to filter models"
+      },
+      {
+        "name": "visibility",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "enum": [
+                "public",
+                "unlist",
+                "private"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Visibility to filter workspace models; ignored unless self is True"
+      },
+      {
+        "name": "licensed",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        },
+        "description": "If True, only voices licensed by Fish Audio (rights secured from the voice owner) are returned; ignored if self is True"
+      },
+      {
+        "name": "sort_by",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": "score",
+          "enum": [
+            "score",
+            "task_count",
+            "created_at"
+          ],
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/model",
+    "summary": "Create Model for Users via API",
+    "parameters": [],
+    "request_types": [
+      "application/json",
+      "application/msgpack",
+      "application/x-www-form-urlencoded",
+      "multipart/form-data"
+    ],
+    "responses": [
+      "201",
+      "401",
+      "403",
+      "503"
+    ],
+    "body_required": true,
+    "input": {
+      "application/json": {
+        "fields": [
+          "visibility",
+          "type",
+          "title",
+          "description",
+          "cover_image",
+          "train_mode",
+          "voices",
+          "texts",
+          "voice_design_signatures",
+          "tags",
+          "enhance_audio_quality",
+          "generate_sample"
+        ],
+        "required": [
+          "type",
+          "title",
+          "train_mode",
+          "voices"
+        ]
+      },
+      "multipart/form-data": {
+        "fields": [
+          "visibility",
+          "type",
+          "title",
+          "description",
+          "cover_image",
+          "train_mode",
+          "voices",
+          "texts",
+          "voice_design_signatures",
+          "tags",
+          "enhance_audio_quality",
+          "generate_sample"
+        ],
+        "required": [
+          "type",
+          "title",
+          "train_mode",
+          "voices"
+        ]
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/model/{id}",
+    "summary": "Delete Model",
+    "parameters": [
+      {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "503"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/model/{id}",
+    "summary": "Get Model",
+    "parameters": [
+      {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "403",
+      "404"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/model/{id}",
+    "summary": "Update Model",
+    "parameters": [
+      {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json",
+      "application/msgpack",
+      "application/x-www-form-urlencoded",
+      "multipart/form-data"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "503"
+    ],
+    "body_required": true,
+    "input": {
+      "application/json": {
+        "fields": [
+          "title",
+          "description",
+          "cover_image",
+          "visibility",
+          "tags"
+        ],
+        "required": []
+      },
+      "multipart/form-data": {
+        "fields": [
+          "title",
+          "description",
+          "cover_image",
+          "visibility",
+          "tags"
+        ],
+        "required": []
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/agents",
+    "summary": "List Agents",
+    "parameters": [
+      {
+        "name": "search",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Case-insensitive match on name and description."
+      },
+      {
+        "name": "include_archived",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "publication_state",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": "all",
+          "enum": [
+            "all",
+            "live",
+            "draft"
+          ],
+          "type": "string"
+        },
+        "description": "`live` = has a published version; `draft` = never published."
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number (offset pagination). Returns total; mutually exclusive with cursor."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        },
+        "description": "Also count the filtered set on the cursor path."
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "503"
+    ],
+    "command": "list"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/agents",
+    "summary": "Create Agent",
+    "parameters": [],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "401",
+      "403",
+      "409",
+      "422",
+      "503"
+    ],
+    "command": "create",
+    "body_required": true,
+    "body_fields": [
+      "name",
+      "description",
+      "template",
+      "config",
+      "avatar"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/agents/{agent_id}",
+    "summary": "Delete Agent",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "delete"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/agents/{agent_id}",
+    "summary": "Get Agent",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "get"
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/agent/agents/{agent_id}",
+    "summary": "Update Agent",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "422",
+      "503"
+    ],
+    "command": "update",
+    "body_required": true,
+    "body_fields": [
+      "name",
+      "description",
+      "status",
+      "public_enabled",
+      "allowed_origins",
+      "restrict_origins",
+      "overrides_allowed",
+      "avatar"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/agents/{agent_id}/clone",
+    "summary": "Clone Agent",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "401",
+      "403",
+      "404",
+      "422",
+      "503"
+    ],
+    "command": "clone",
+    "body_required": false,
+    "body_fields": [
+      "name"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/agents/{agent_id}/config",
+    "summary": "Get Draft Config",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "get-draft-config"
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/agent/agents/{agent_id}/config",
+    "summary": "Update Draft Config",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+      "503"
+    ],
+    "command": "update-draft-config",
+    "body_required": true,
+    "body_fields": [
+      "prompt",
+      "voice",
+      "asr",
+      "conversation",
+      "tools",
+      "webhooks",
+      "knowledge_base",
+      "analysis",
+      "guardrails",
+      "context",
+      "llm",
+      "variables"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/agents/{agent_id}/deployments",
+    "summary": "List Deployments",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number; mutually exclusive with cursor."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "list-deployments"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/agents/{agent_id}/llm/custom/test",
+    "summary": "Test Custom LLM Endpoint",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "422",
+      "429",
+      "503"
+    ],
+    "command": "test-custom-llm-endpoint"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/agents/{agent_id}/publish",
+    "summary": "Publish Agent",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+      "503"
+    ],
+    "command": "publish",
+    "body_required": false,
+    "body_fields": [
+      "version_title",
+      "version_description",
+      "expected_config_hash",
+      "config"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/agents/{agent_id}/test-batches",
+    "summary": "List Test Batches",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "list-test-batches"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/agents/{agent_id}/test-batches/{batch_id}",
+    "summary": "Get Test Batch",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "batch_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "include_runs",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": true,
+          "type": "boolean"
+        },
+        "description": "false leaves the runs out. `runs` is then an empty list and the answer is the counts alone, which is all a poll needs."
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "get-test-batch"
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/agent/agents/{agent_id}/test-batches/{batch_id}",
+    "summary": "Update Test Batch",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "batch_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "422",
+      "503"
+    ],
+    "command": "update-test-batch",
+    "body_required": true,
+    "body_fields": [
+      "name"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/agents/{agent_id}/test-batches/{batch_id}/cancel",
+    "summary": "Cancel Test Batch",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "batch_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "cancel-test-batch"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/agents/{agent_id}/test-tools",
+    "summary": "List Test Tools",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "list-test-tools"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/agents/{agent_id}/tests/run",
+    "summary": "Run Tests",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "202",
+      "400",
+      "401",
+      "402",
+      "403",
+      "404",
+      "422",
+      "503"
+    ],
+    "command": "run-tests",
+    "body_required": false,
+    "body_fields": [
+      "all",
+      "test_ids",
+      "folder_id",
+      "repeat_count",
+      "name"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/agents/{agent_id}/tests/{test_id}",
+    "summary": "Detach Test",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "test_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "400",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "detach-test"
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/agent/agents/{agent_id}/tests/{test_id}",
+    "summary": "Attach Test",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "test_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "400",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "attach-test"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/agents/{agent_id}/versions",
+    "summary": "List Agent Versions",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number; mutually exclusive with cursor."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "list-agent-versions"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/agents/{agent_id}/versions/{version_number}",
+    "summary": "Get Agent Version",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "version_number",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "get-agent-version"
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/agent/agents/{agent_id}/versions/{version_number}",
+    "summary": "Update Version Labels",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "version_number",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "422",
+      "503"
+    ],
+    "command": "update-version-labels",
+    "body_required": true,
+    "body_fields": [
+      "version_title",
+      "version_description"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/agents/{agent_id}/versions/{version_number}/rollback",
+    "summary": "Roll Back To Version",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "version_number",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+      "503"
+    ],
+    "command": "rollback",
+    "body_required": false,
+    "body_fields": [
+      "expected_live_version",
+      "reason"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/agents/{agent_id}/widget",
+    "summary": "Get Widget Config",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "origin",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "403",
+      "404"
+    ],
+    "command": "get-widget-config"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/available-phone-numbers",
+    "summary": "Search Available Phone Numbers",
+    "parameters": [
+      {
+        "name": "country_code",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": "US",
+          "type": "string"
+        },
+        "description": "ISO 3166-1 alpha-2 country code; `US` or `CA`."
+      },
+      {
+        "name": "area_code",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Restrict to one area code, e.g. 415."
+      },
+      {
+        "name": "number_type",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": "local",
+          "enum": [
+            "local",
+            "toll_free"
+          ],
+          "type": "string"
+        },
+        "description": "The managed inventory is US/CA local numbers only; `toll_free` currently returns 400."
+      },
+      {
+        "name": "provider",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "const": "twilio",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Inventory to search. Only the managed `twilio` inventory (call-transfer support) is available; the parameter is kept so importing your own numbers can extend it later."
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "502",
+      "503"
+    ],
+    "command": "search-available-phone-numbers"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/background-sounds",
+    "summary": "List Background Sounds",
+    "parameters": [],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "503"
+    ],
+    "command": "list-background-sounds"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/background-sounds",
+    "summary": "Create Background Sound",
+    "parameters": [],
+    "request_types": [
+      "multipart/form-data"
+    ],
+    "responses": [
+      "201",
+      "400",
+      "401",
+      "403",
+      "422",
+      "503"
+    ],
+    "command": "create-background-sound",
+    "body_required": true,
+    "body_fields": [
+      "file"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/background-sounds/{asset_id}",
+    "summary": "Delete Background Sound",
+    "parameters": [
+      {
+        "name": "asset_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "delete-background-sound"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/integration-connections",
+    "summary": "List Integration Connections",
+    "parameters": [
+      {
+        "name": "provider_key",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Only connections of this provider, e.g. `calcom`."
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number; mutually exclusive with cursor."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "503"
+    ],
+    "command": "list-integration-connections"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/integration-connections",
+    "summary": "Create Integration Connection",
+    "parameters": [],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "401",
+      "403",
+      "422",
+      "429",
+      "503"
+    ],
+    "command": "create-integration-connection",
+    "body_required": true,
+    "body_fields": [
+      "name",
+      "credential",
+      "options",
+      "provider_key"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/integration-connections/{connection_id}",
+    "summary": "Delete Integration Connection",
+    "parameters": [
+      {
+        "name": "connection_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "409",
+      "503"
+    ],
+    "command": "delete-integration-connection"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/integration-connections/{connection_id}",
+    "summary": "Get Integration Connection",
+    "parameters": [
+      {
+        "name": "connection_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "get-integration-connection"
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/agent/integration-connections/{connection_id}",
+    "summary": "Update Integration Connection",
+    "parameters": [
+      {
+        "name": "connection_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "422",
+      "503"
+    ],
+    "command": "update-integration-connection",
+    "body_required": true,
+    "body_fields": [
+      "name",
+      "settings"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/integration-connections/{connection_id}/agents/{agent_id}",
+    "summary": "Detach Integration Connection from Agent",
+    "parameters": [
+      {
+        "name": "connection_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "detach-integration-connection-from-agent"
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/agent/integration-connections/{connection_id}/agents/{agent_id}",
+    "summary": "Attach Integration Connection to Agent",
+    "parameters": [
+      {
+        "name": "connection_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "agent_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "422",
+      "503"
+    ],
+    "command": "attach-integration-connection-to-agent",
+    "body_required": true,
+    "body_fields": [
+      "enabled_tools",
+      "confirm_before_write",
+      "pre_tool_speech",
+      "settings"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/agent/integration-connections/{connection_id}/credentials",
+    "summary": "Replace Integration Connection Token",
+    "parameters": [
+      {
+        "name": "connection_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "422",
+      "429",
+      "503"
+    ],
+    "command": "replace-integration-connection-token",
+    "body_required": true,
+    "body_fields": [
+      "credential"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/integration-providers",
+    "summary": "List Integration Providers",
+    "parameters": [],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "503"
+    ],
+    "command": "list-integration-providers"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/knowledge-folders",
+    "summary": "List Knowledge Folders",
+    "parameters": [
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number; mutually exclusive with cursor."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "503"
+    ],
+    "command": "list-knowledge-folders"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/knowledge-folders",
+    "summary": "Create Knowledge Folder",
+    "parameters": [],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "401",
+      "403",
+      "409",
+      "422",
+      "503"
+    ],
+    "command": "create-knowledge-folder",
+    "body_required": true,
+    "body_fields": [
+      "name"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/knowledge-folders/{folder_id}",
+    "summary": "Delete Knowledge Folder",
+    "parameters": [
+      {
+        "name": "folder_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "delete-knowledge-folder"
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/agent/knowledge-folders/{folder_id}",
+    "summary": "Rename Knowledge Folder",
+    "parameters": [
+      {
+        "name": "folder_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+      "503"
+    ],
+    "command": "rename-knowledge-folder",
+    "body_required": true,
+    "body_fields": [
+      "name"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/knowledge-sources",
+    "summary": "List Knowledge Sources",
+    "parameters": [
+      {
+        "name": "search",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Case-insensitive match on name and file name."
+      },
+      {
+        "name": "folder_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Only sources in this knowledge folder. Omit it, or pass `root` (an empty value counts as omitted), to list every source across all workspaces, in a folder or not; sources outside any folder have a null `folder_id`. An unknown or deleted folder id gives an empty list. Combines with `search`."
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number; mutually exclusive with cursor."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "503"
+    ],
+    "command": "list-knowledge-sources"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/knowledge-sources",
+    "summary": "Create Knowledge Source",
+    "parameters": [],
+    "request_types": [
+      "multipart/form-data"
+    ],
+    "responses": [
+      "201",
+      "400",
+      "401",
+      "403",
+      "404",
+      "422",
+      "503"
+    ],
+    "command": "create-knowledge-source",
+    "body_required": true,
+    "body_fields": [
+      "source",
+      "name",
+      "description",
+      "folder_id",
+      "agent_id"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/knowledge-sources/{source_id}",
+    "summary": "Delete Knowledge Source",
+    "parameters": [
+      {
+        "name": "source_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "delete-knowledge-source"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/knowledge-sources/{source_id}",
+    "summary": "Get Knowledge Source",
+    "parameters": [
+      {
+        "name": "source_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "get-knowledge-source"
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/agent/knowledge-sources/{source_id}",
+    "summary": "Update Knowledge Source",
+    "parameters": [
+      {
+        "name": "source_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "multipart/form-data"
+    ],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "422",
+      "503"
+    ],
+    "command": "update-knowledge-source",
+    "body_required": true,
+    "body_fields": [
+      "source",
+      "name",
+      "description",
+      "folder_id"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/knowledge-sources/{source_id}/agents",
+    "summary": "List Agents Using Knowledge Source",
+    "parameters": [
+      {
+        "name": "source_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "list-agents-using-knowledge-source"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/llm-models",
+    "summary": "List LLM Models",
+    "parameters": [],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "503"
+    ],
+    "command": "list-llm-models"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/phone-calls",
+    "summary": "Create Phone Call",
+    "parameters": [
+      {
+        "name": "idempotency-key",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Retry-safe replay key: the same key with the same body returns the call already placed instead of dialing again (24h window)."
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "401",
+      "402",
+      "403",
+      "404",
+      "409",
+      "422",
+      "429",
+      "502",
+      "503"
+    ],
+    "command": "create-phone-call",
+    "body_required": true,
+    "body_fields": [
+      "agent_id",
+      "phone_number_id",
+      "to_number",
+      "dynamic_variables",
+      "overrides",
+      "metadata",
+      "llm_extra_body",
+      "sip_headers"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/phone-numbers",
+    "summary": "List Phone Numbers",
+    "parameters": [
+      {
+        "name": "phone_number",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Exact E.164 match, e.g. +14155550123."
+      },
+      {
+        "name": "agent_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Only numbers bound to this agent."
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number; mutually exclusive with cursor."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "list-phone-numbers"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/phone-numbers",
+    "summary": "Purchase or Import Phone Number",
+    "parameters": [],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "401",
+      "402",
+      "403",
+      "404",
+      "409",
+      "422",
+      "502",
+      "503"
+    ],
+    "command": "purchase-or-import-phone-number",
+    "body_required": true,
+    "body_fields": [
+      "provider",
+      "phone_number",
+      "label",
+      "agent_id",
+      "inbound_auth_username",
+      "inbound_auth_password",
+      "inbound_allowed_addresses",
+      "termination_uri",
+      "termination_transport",
+      "termination_auth_username",
+      "termination_auth_password",
+      "termination_headers"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/phone-numbers/{phone_number_id}",
+    "summary": "Release Phone Number",
+    "parameters": [
+      {
+        "name": "phone_number_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "409",
+      "503"
+    ],
+    "command": "release-phone-number"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/phone-numbers/{phone_number_id}",
+    "summary": "Get Phone Number",
+    "parameters": [
+      {
+        "name": "phone_number_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "get-phone-number"
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/agent/phone-numbers/{phone_number_id}",
+    "summary": "Update Phone Number",
+    "parameters": [
+      {
+        "name": "phone_number_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+      "502",
+      "503"
+    ],
+    "command": "update-phone-number",
+    "body_required": true,
+    "body_fields": [
+      "label",
+      "agent_id",
+      "transfer_caller_id",
+      "retry_caller_id_sync",
+      "whatsapp_settings"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/agent/phone-numbers/{phone_number_id}/sip-config",
+    "summary": "Update SIP Number Config",
+    "parameters": [
+      {
+        "name": "phone_number_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+      "502",
+      "503"
+    ],
+    "command": "update-sip-number-config",
+    "body_required": true,
+    "body_fields": [
+      "inbound_auth_username",
+      "inbound_auth_password",
+      "inbound_allowed_addresses",
+      "termination_uri",
+      "termination_transport",
+      "termination_auth_username",
+      "termination_auth_password",
+      "termination_headers"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/sessions",
+    "summary": "List Agent Sessions",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Comma-separated status filter (pending/active/completed/failed/unknown). Default: every status."
+      },
+      {
+        "name": "end_reason",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Comma-separated end reason filter (user_hangup/api_hangup/agent_hangup/escalated/conversation_timeout/heartbeat_timeout/agent_join_timeout/internal_error/llm_endpoint_failure/room_join_timeout/cancelled/dial_failed/call_rejected/out_of_credit)."
+      },
+      {
+        "name": "rejection_reason",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Comma-separated rejection reason filter for call_rejected sessions (missing_dynamic_variables/agent_not_published/number_unassigned/number_not_active/out_of_credit/concurrency_limit_exceeded)."
+      },
+      {
+        "name": "conversation_status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Comma-separated filter on how the conversation went (active/resolved/escalated/missed/error); a session matches when it is any of the listed ones. Combines with the other filters: a session must match all of them. Each row reports its own `conversation_status`."
+      },
+      {
+        "name": "direction",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Filter by call direction (inbound/outbound). Sessions predating the field count as inbound."
+      },
+      {
+        "name": "caller_number",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Exact-match caller E.164 (phone sessions only)."
+      },
+      {
+        "name": "sip_call_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Exact-match SIP Call-ID of the call's INVITE, for looking up the session behind a carrier CDR entry (phone sessions only)."
+      },
+      {
+        "name": "end_user_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Exact-match end_user_id set at session creation."
+      },
+      {
+        "name": "call_sid",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Exact-match carrier call id (Twilio's CallSid on inbound calls through a Twilio number), the call_sid the conversation_init request carries, for finding the session behind that request."
+      },
+      {
+        "name": "created_after",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "created_before",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number (offset pagination). Returns total; mutually exclusive with cursor, which deep scans must use."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        },
+        "description": "Also count the filtered set on the cursor path."
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "503"
+    ],
+    "command": "list-agent-sessions"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/sessions",
+    "summary": "Create Agent Session",
+    "parameters": [
+      {
+        "name": "origin",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "400",
+      "401",
+      "402",
+      "403",
+      "404",
+      "409",
+      "429",
+      "502",
+      "503"
+    ],
+    "command": "create-agent-session",
+    "body_required": true,
+    "body_fields": [
+      "agent_id",
+      "name",
+      "timezone",
+      "client_timezone",
+      "context",
+      "overrides",
+      "dynamic_variables",
+      "end_user_id",
+      "metadata",
+      "llm_extra_body",
+      "tool_events",
+      "record_audio"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/sessions/{session_id}",
+    "summary": "Get Agent Session",
+    "parameters": [
+      {
+        "name": "session_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "include",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Comma-separated extra sections to return. Allowed values: `turns` (per-turn latency; without it `turns` is null). Any other value answers 400."
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "502",
+      "503"
+    ],
+    "command": "get-agent-session"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/sessions/{session_id}/analysis/rerun",
+    "summary": "Rerun Session Analysis",
+    "parameters": [
+      {
+        "name": "session_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "201",
+      "401",
+      "403",
+      "404",
+      "409",
+      "410",
+      "429",
+      "503"
+    ],
+    "command": "rerun-session-analysis"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/sessions/{session_id}/end",
+    "summary": "End Agent Session",
+    "parameters": [
+      {
+        "name": "session_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "502",
+      "503"
+    ],
+    "command": "end-agent-session"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/sessions/{session_id}/listen",
+    "summary": "Listen to Live Agent Session",
+    "parameters": [
+      {
+        "name": "session_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409",
+      "429",
+      "502",
+      "503"
+    ],
+    "command": "listen-to-live-agent-session"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/sessions/{session_id}/recording",
+    "summary": "Get Agent Session Recording",
+    "parameters": [
+      {
+        "name": "session_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "410",
+      "502",
+      "503"
+    ],
+    "command": "get-agent-session-recording"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/templates",
+    "summary": "List Templates",
+    "parameters": [],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "503"
+    ],
+    "command": "list-templates"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/templates/{key}",
+    "summary": "Get Template",
+    "parameters": [
+      {
+        "name": "key",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "get-template"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/test-folders",
+    "summary": "List Test Folders",
+    "parameters": [
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number; mutually exclusive with cursor."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "503"
+    ],
+    "command": "list-test-folders"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/test-folders",
+    "summary": "Create Test Folder",
+    "parameters": [],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "401",
+      "403",
+      "409",
+      "422",
+      "503"
+    ],
+    "command": "create-test-folder",
+    "body_required": true,
+    "body_fields": [
+      "name"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/test-folders/{folder_id}",
+    "summary": "Delete Test Folder",
+    "parameters": [
+      {
+        "name": "folder_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "delete-test-folder"
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/agent/test-folders/{folder_id}",
+    "summary": "Rename Test Folder",
+    "parameters": [
+      {
+        "name": "folder_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+      "503"
+    ],
+    "command": "rename-test-folder",
+    "body_required": true,
+    "body_fields": [
+      "name"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/test-runs",
+    "summary": "List Test Runs",
+    "parameters": [
+      {
+        "name": "agent_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "test_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "batch_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "enum": [
+                "queued",
+                "running",
+                "passed",
+                "failed",
+                "error",
+                "cancelled"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "test_type",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "enum": [
+                "next_reply",
+                "tool",
+                "simulation"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number, mutually exclusive with cursor."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "list-test-runs"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/test-runs/{run_id}",
+    "summary": "Get Test Run",
+    "parameters": [
+      {
+        "name": "run_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "get-test-run"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/test-settings",
+    "summary": "Get Test Settings",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "The workspace whose settings to use. Required when your team has more than one workspace."
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "get-test-settings"
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/agent/test-settings",
+    "summary": "Update Test Settings",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "The workspace whose settings to use. Required when your team has more than one workspace."
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "422",
+      "503"
+    ],
+    "command": "update-test-settings",
+    "body_required": true,
+    "body_fields": [
+      "judge"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/tests",
+    "summary": "List Tests",
+    "parameters": [
+      {
+        "name": "search",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Case-insensitive match on name."
+      },
+      {
+        "name": "agent_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Only tests attached to this agent."
+      },
+      {
+        "name": "folder_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Only tests in this test folder. `root` or an empty value does not filter. An id that is not a folder lists nothing."
+      },
+      {
+        "name": "test_type",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "enum": [
+                "next_reply",
+                "tool",
+                "simulation"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number, mutually exclusive with cursor."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "list-tests"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/tests",
+    "summary": "Create Test",
+    "parameters": [],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "400",
+      "401",
+      "403",
+      "422",
+      "503"
+    ],
+    "command": "create-test",
+    "body_required": true,
+    "body_fields": [
+      "name",
+      "test_type",
+      "folder_id",
+      "conversation",
+      "expectation",
+      "success_examples",
+      "failure_examples",
+      "referenced_tool",
+      "tool_parameters",
+      "verify_absence",
+      "simulation",
+      "channel",
+      "dynamic_variables",
+      "judge",
+      "agent_ids"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/tests/{test_id}",
+    "summary": "Delete Test",
+    "parameters": [
+      {
+        "name": "test_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "delete-test"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/tests/{test_id}",
+    "summary": "Get Test",
+    "parameters": [
+      {
+        "name": "test_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "get-test"
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/agent/tests/{test_id}",
+    "summary": "Update Test",
+    "parameters": [
+      {
+        "name": "test_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "422",
+      "503"
+    ],
+    "command": "update-test",
+    "body_required": true,
+    "body_fields": [
+      "name",
+      "test_type",
+      "folder_id",
+      "conversation",
+      "expectation",
+      "success_examples",
+      "failure_examples",
+      "referenced_tool",
+      "tool_parameters",
+      "verify_absence",
+      "simulation",
+      "channel",
+      "dynamic_variables",
+      "judge"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/tools",
+    "summary": "List Tools",
+    "parameters": [
+      {
+        "name": "search",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Case-insensitive match on name."
+      },
+      {
+        "name": "agent_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Only tools attached to this agent's draft config."
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number; mutually exclusive with cursor."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "list-tools"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/tools",
+    "summary": "Create Tool",
+    "parameters": [],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "401",
+      "403",
+      "422",
+      "503"
+    ],
+    "command": "create-tool",
+    "body_required": true,
+    "body_fields": [
+      "name",
+      "description",
+      "tool_type",
+      "arguments",
+      "parameters",
+      "parameter_mode",
+      "method",
+      "url",
+      "content_type",
+      "body_template",
+      "headers",
+      "timeout_seconds",
+      "error_handling",
+      "mock_responses",
+      "expects_response",
+      "execution_mode",
+      "pre_tool_speech"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/tools/{tool_id}",
+    "summary": "Delete Tool",
+    "parameters": [
+      {
+        "name": "tool_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "409",
+      "503"
+    ],
+    "command": "delete-tool"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/tools/{tool_id}",
+    "summary": "Get Tool",
+    "parameters": [
+      {
+        "name": "tool_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "get-tool"
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/agent/tools/{tool_id}",
+    "summary": "Update Tool",
+    "parameters": [
+      {
+        "name": "tool_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "422",
+      "503"
+    ],
+    "command": "update-tool",
+    "body_required": true,
+    "body_fields": [
+      "name",
+      "description",
+      "arguments",
+      "parameters",
+      "parameter_mode",
+      "method",
+      "url",
+      "content_type",
+      "body_template",
+      "headers",
+      "timeout_seconds",
+      "error_handling",
+      "mock_responses",
+      "expects_response",
+      "execution_mode",
+      "pre_tool_speech"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/tools/{tool_id}/agents",
+    "summary": "List Agents Using Tool",
+    "parameters": [
+      {
+        "name": "tool_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "list-agents-using-tool"
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/tools/{tool_id}/signing-secret",
+    "summary": "Disable Tool Signing",
+    "parameters": [
+      {
+        "name": "tool_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "disable-tool-signing"
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/tools/{tool_id}/signing-secret/previous",
+    "summary": "Revoke Previous Tool Signing Secret",
+    "parameters": [
+      {
+        "name": "tool_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "revoke-previous-tool-signing-secret"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/tools/{tool_id}/signing-secret/rotate",
+    "summary": "Rotate Tool Signing Secret",
+    "parameters": [
+      {
+        "name": "tool_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "409",
+      "503"
+    ],
+    "command": "rotate-tool-signing-secret",
+    "body_required": true,
+    "body_fields": [
+      "secret",
+      "previous_secret_expires_in_seconds"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/tools/{tool_id}/test",
+    "summary": "Test Tool",
+    "parameters": [
+      {
+        "name": "tool_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "422",
+      "429",
+      "503"
+    ],
+    "command": "test-tool",
+    "body_required": false,
+    "body_fields": [
+      "arguments"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/whatsapp-accounts",
+    "summary": "List WhatsApp Accounts",
+    "parameters": [],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "503"
+    ],
+    "command": "list-whatsapp-accounts"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/whatsapp-accounts",
+    "summary": "Connect WhatsApp Number",
+    "parameters": [],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+      "502",
+      "503"
+    ],
+    "command": "connect-whatsapp-number",
+    "body_required": true,
+    "body_fields": [
+      "app_id",
+      "app_secret",
+      "waba_id",
+      "phone_number_id",
+      "access_token",
+      "label",
+      "agent_id",
+      "pin"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/whatsapp-accounts/{account_id}",
+    "summary": "Disconnect WhatsApp Account",
+    "parameters": [
+      {
+        "name": "account_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "disconnect-whatsapp-account"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/whatsapp-accounts/{account_id}",
+    "summary": "Get WhatsApp Account",
+    "parameters": [
+      {
+        "name": "account_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ],
+    "command": "get-whatsapp-account"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/asr",
+    "summary": "Speech to Text",
+    "parameters": [
+      {
+        "name": "model",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "default": "transcribe-1",
+          "enum": [
+            "transcribe-1",
+            "transcribe-1-pro",
+            "transcribe-2-pro"
+          ],
+          "type": "string"
+        },
+        "description": "Specify which speech-to-text model to use."
+      }
+    ],
+    "request_types": [
+      "application/msgpack",
+      "multipart/form-data"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "402",
+      "403",
+      "503"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/audio/infill",
+    "summary": "Audio Infill",
+    "parameters": [
+      {
+        "name": "model",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "const": "drama-3",
+          "type": "string"
+        },
+        "description": "The model that regenerates the span. Only `drama-3` serves this endpoint."
+      }
+    ],
+    "request_types": [
+      "application/msgpack",
+      "multipart/form-data"
+    ],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "402",
+      "403",
+      "503"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/audit-logs",
+    "summary": "List audit events",
+    "parameters": [
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "The `next_cursor` of the previous call. Omit on the first call; mutually exclusive with `since`."
+      },
+      {
+        "name": "since",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "First call only: ISO-8601 instant to start from (inclusive), at most 90 days ago. Defaults to 24 hours ago."
+      },
+      {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 100,
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "description": "Events per page (1-1000)."
+      },
+      {
+        "name": "category",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Comma-separated categories, e.g. `auth,api_key`."
+      },
+      {
+        "name": "action",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Comma-separated actions, e.g. `auth.sign_in`."
+      },
+      {
+        "name": "outcome",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "enum": [
+                "success",
+                "failure"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "team_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Optional: the team you expect the key to belong to. A key always reads its own team; a different value is refused."
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "429",
+      "503"
+    ],
+    "description": "A team's security audit events (sign-ins, API keys, voice models, team\nmembers, self-host deployments) in the order they entered the log, for\na SIEM to poll. Requires an API key created with the `audit_log:read`\nscope by an owner or admin of a team with audit logs enabled.\n\nStore `next_cursor` and pass it as `cursor` on the next call; it is set\neven when a page is empty. Call again at once while `has_more` is true.\nEvents appear about 5 minutes after they happen, and the same event can\nbe returned more than once: deduplicate on `id`."
+  },
+  {
+    "method": "POST",
+    "path": "/v1/auth/tokens",
+    "summary": "Mint a short-lived single-use ephemeral token (`ek-fish-...`).",
+    "parameters": [],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "400",
+      "401",
+      "402",
+      "403",
+      "422",
+      "429",
+      "503"
+    ],
+    "body_required": true,
+    "input": {
+      "application/json": {
+        "fields": [
+          "scopes",
+          "single_use",
+          "ttl_seconds",
+          "max_session_duration_seconds",
+          "allowed_origins",
+          "end_user_id"
+        ],
+        "required": [
+          "scopes"
+        ]
+      }
+    },
+    "description": "Call this endpoint from your trusted backend using a **scoped** API key\nwith `tokens:mint` and the inference/session scopes you want to delegate\n(classic API keys cannot mint ephemeral tokens). Hand the returned\n`ek-fish-...` token to an untrusted client (browser, mobile, desktop) to\nopen a direct connection to Fish Audio inference endpoints such as\n`wss://api.fish.audio/v1/asr/realtime`."
+  },
+  {
+    "method": "GET",
+    "path": "/v1/pronunciation-dictionaries",
+    "summary": "List pronunciation dictionaries",
+    "parameters": [
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Opaque cursor from a previous `next_cursor`."
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number; mutually exclusive with cursor."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        },
+        "description": "Also count the filtered set on the cursor path."
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "description": "Rows per page (1-100, default 30)."
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "422",
+      "503"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/pronunciation-dictionaries",
+    "summary": "Create a pronunciation dictionary",
+    "parameters": [],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "401",
+      "403",
+      "422",
+      "503"
+    ],
+    "body_required": true,
+    "input": {
+      "application/json": {
+        "fields": [
+          "name",
+          "description"
+        ],
+        "required": [
+          "name"
+        ]
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/pronunciation-dictionaries/{dictionary_id}",
+    "summary": "Delete (archive) a pronunciation dictionary",
+    "parameters": [
+      {
+        "name": "dictionary_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "503"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/pronunciation-dictionaries/{dictionary_id}",
+    "summary": "Get a pronunciation dictionary",
+    "parameters": [
+      {
+        "name": "dictionary_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ]
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/pronunciation-dictionaries/{dictionary_id}",
+    "summary": "Update a pronunciation dictionary",
+    "parameters": [
+      {
+        "name": "dictionary_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+      "503"
+    ],
+    "body_required": true,
+    "input": {
+      "application/json": {
+        "fields": [
+          "name",
+          "description"
+        ],
+        "required": []
+      }
+    }
+  },
+  {
+    "method": "GET",
+    "path": "/v1/pronunciation-dictionaries/{dictionary_id}/versions",
+    "summary": "List versions",
+    "parameters": [
+      {
+        "name": "dictionary_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Opaque cursor from a previous `next_cursor`."
+      },
+      {
+        "name": "page",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "1-based page number; mutually exclusive with cursor."
+      },
+      {
+        "name": "include_total",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        },
+        "description": "Also count the filtered set on the cursor path."
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "description": "Rows per page (1-100, default 30)."
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "422",
+      "503"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/pronunciation-dictionaries/{dictionary_id}/versions",
+    "summary": "Publish a version",
+    "parameters": [
+      {
+        "name": "dictionary_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+      "503"
+    ],
+    "body_required": true,
+    "input": {
+      "application/json": {
+        "fields": [
+          "expected_latest_version_id",
+          "description",
+          "items"
+        ],
+        "required": []
+      }
+    }
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/pronunciation-dictionaries/{dictionary_id}/versions/{version_id}",
+    "summary": "Delete (archive) a version",
+    "parameters": [
+      {
+        "name": "dictionary_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "version_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "409",
+      "503"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/pronunciation-dictionaries/{dictionary_id}/versions/{version_id}",
+    "summary": "Get a version",
+    "parameters": [
+      {
+        "name": "dictionary_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "version_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "503"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/pronunciation-dictionaries/{dictionary_id}/versions/{version_id}/compare",
+    "summary": "Compare two versions",
+    "parameters": [
+      {
+        "name": "dictionary_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "version_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "base_version_id",
+        "in": "query",
+        "required": true,
+        "schema": {
+          "examples": [
+            "9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e"
+          ],
+          "type": "string"
+        },
+        "description": "Version to compare the target version against."
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "422",
+      "503"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/tts",
+    "summary": "Text to Speech",
+    "parameters": [
+      {
+        "name": "model",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "default": "s3-pro",
+          "enum": [
+            "s1",
+            "s2-pro",
+            "s2.1-pro",
+            "s2.1-pro-free",
+            "drama-3",
+            "s3-pro",
+            "s3-pro-free"
+          ],
+          "type": "string"
+        },
+        "description": "Specify which TTS model to use. Use `s3-pro-free` for the free developer tier. If omitted or set to an unrecognized value, the request falls back to `s3-pro`."
+      }
+    ],
+    "request_types": [
+      "application/json",
+      "application/msgpack"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "402",
+      "403",
+      "503"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/tts/live/with-timestamp",
+    "summary": "Text to Speech Live with Timestamps (WebSocket)",
+    "parameters": [
+      {
+        "name": "model",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "default": "s3-pro",
+          "enum": [
+            "s1",
+            "s2-pro",
+            "s2.1-pro",
+            "s2.1-pro-free",
+            "drama-3",
+            "s3-pro",
+            "s3-pro-free"
+          ],
+          "type": "string"
+        },
+        "description": "Specify which TTS model to use. Use `s3-pro-free` for the free developer tier. If omitted or set to an unrecognized value, the request falls back to `s3-pro`."
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "402",
+      "403",
+      "503"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/tts/stream/with-timestamp",
+    "summary": "Text to Speech Stream with Timestamps",
+    "parameters": [
+      {
+        "name": "model",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "default": "s3-pro",
+          "enum": [
+            "s1",
+            "s2-pro",
+            "s2.1-pro",
+            "s2.1-pro-free",
+            "drama-3",
+            "s3-pro",
+            "s3-pro-free"
+          ],
+          "type": "string"
+        },
+        "description": "Specify which TTS model to use. Use `s3-pro-free` for the free developer tier. If omitted or set to an unrecognized value, the request falls back to `s3-pro`."
+      }
+    ],
+    "request_types": [
+      "application/json",
+      "application/msgpack"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "402",
+      "403",
+      "503"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/voice-design",
+    "summary": "Voice Design",
+    "parameters": [
+      {
+        "name": "model",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "const": "voice-design-1",
+          "default": "voice-design-1",
+          "type": "string"
+        },
+        "description": "Specify which voice-design model to use."
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "402",
+      "403",
+      "503"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/wallet/{user_id}/api-credit",
+    "summary": "Get API Credit",
+    "parameters": [
+      {
+        "name": "check_free_credit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      {
+        "name": "team_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "user_id",
+        "in": "path",
+        "required": false,
+        "schema": {
+          "default": "self",
+          "type": "string"
+        },
+        "description": "User ID or 'self'"
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "503"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/wallet/{user_id}/package",
+    "summary": "Get User Package",
+    "parameters": [
+      {
+        "name": "user_id",
+        "in": "path",
+        "required": false,
+        "schema": {
+          "default": "self",
+          "type": "string"
+        },
+        "description": "User ID or 'self'"
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "503"
+    ]
+  }
+]

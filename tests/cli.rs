@@ -1,0 +1,898 @@
+use serde_json::Value;
+use std::process::Command;
+
+#[test]
+fn both_names_share_the_same_interface() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = env!("CARGO_BIN_EXE_fishaudio");
+    let alias = dir
+        .path()
+        .join(format!("fa{}", std::env::consts::EXE_SUFFIX));
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(program, &alias).unwrap();
+    #[cfg(windows)]
+    {
+        let installed = dir.path().join("fishaudio.exe");
+        std::fs::copy(program, &installed).unwrap();
+        std::fs::hard_link(installed, &alias).unwrap();
+    }
+    for args in [
+        vec!["--version"],
+        vec!["auth", "--help"],
+        vec!["tts", "--help"],
+        vec!["play", "--help"],
+        vec!["tts", "models", "--help"],
+        vec!["asr", "models", "--help"],
+        vec!["model", "create", "--help"],
+        vec!["agent", "call", "start", "--help"],
+        vec!["voice", "list", "--help"],
+        vec!["voice", "design", "--help"],
+        vec!["voice", "create", "--help"],
+        vec!["--json", "api", "list"],
+    ] {
+        let a = Command::new(&alias).args(&args).output().unwrap();
+        let b = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(a.status.success() && b.status.success());
+        if args.contains(&"--help") {
+            let short = String::from_utf8(a.stdout).unwrap();
+            let full = String::from_utf8(b.stdout).unwrap();
+            let suffix = std::env::consts::EXE_SUFFIX;
+            let mut usage = short;
+            for prefix in ["Usage: ", "\n       "] {
+                usage = usage.replace(
+                    &format!("{prefix}fa{suffix} "),
+                    &format!("{prefix}fishaudio{suffix} "),
+                );
+            }
+            assert_eq!(usage, full);
+        } else {
+            assert_eq!(a.stdout, b.stdout);
+        }
+        assert!(a.stderr.is_empty() && b.stderr.is_empty());
+    }
+}
+
+#[test]
+fn play_rejects_invalid_local_files_without_credentials() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("empty.wav"), []).unwrap();
+    std::fs::write(dir.path().join("bad.mp3"), b"This is a text file").unwrap();
+    for file in ["missing.wav", ".", "empty.wav", "bad.mp3"] {
+        let result = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .current_dir(dir.path())
+            .env_remove("FISH_API_KEY")
+            .env("FISHAUDIO_CONFIG_DIR", dir.path().join("config"))
+            .args(["play", file, "--json"])
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2), "{file}");
+        assert!(result.stdout.is_empty());
+        let error: Value = serde_json::from_slice(&result.stderr).unwrap();
+        assert_eq!(error["error"]["code"], "invalid_input");
+        assert!(error["error"]["message"].as_str().unwrap().contains(file));
+    }
+    assert!(!dir.path().join("config").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn play_waits_for_the_player_and_reports_its_result() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("样音 01.mp3");
+    std::fs::write(&file, include_bytes!("fixtures/tone.mp3")).unwrap();
+    let player = dir.path().join(if cfg!(target_os = "macos") {
+        "afplay"
+    } else {
+        "ffplay"
+    });
+    std::fs::write(
+        &player,
+        "#!/bin/sh\nfor file do :; done\nprintf '%s' \"$file\" > received\necho player-output\nexit \"$PLAYER_EXIT\"\n",
+    ).unwrap();
+    std::fs::set_permissions(&player, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let run = |status: &str| {
+        Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .current_dir(dir.path())
+            .env("PATH", dir.path())
+            .env("PLAYER_EXIT", status)
+            .env_remove("FISH_API_KEY")
+            .env("FISHAUDIO_CONFIG_DIR", dir.path().join("config"))
+            .args(["play", "样音 01.mp3", "--json"])
+            .output()
+            .unwrap()
+    };
+    let success = run("0");
+    assert!(
+        success.status.success(),
+        "{}",
+        String::from_utf8_lossy(&success.stderr)
+    );
+    let receipt: Value = serde_json::from_slice(&success.stdout).unwrap();
+    assert_eq!(receipt["played"], true);
+    assert_eq!(receipt["path"], "样音 01.mp3");
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("received")).unwrap(),
+        file.canonicalize().unwrap().to_str().unwrap()
+    );
+    let failure = run("1");
+    assert_eq!(failure.status.code(), Some(1));
+    assert!(failure.stdout.is_empty());
+    let error: Value = serde_json::from_slice(&failure.stderr).unwrap();
+    assert_eq!(error["error"]["code"], "playback_failed");
+    assert!(!dir.path().join("config").exists());
+}
+
+#[test]
+fn invalid_design_receipts_fail_before_upload() {
+    let dir = tempfile::tempdir().unwrap();
+    let receipt = dir.path().join("design.json");
+    for (data, message) in [
+        (r#"{"output":"sample.wav"}"#, "no candidate signature"),
+        (
+            r#"{"output":"sample.wav","signature":"  "}"#,
+            "no candidate signature",
+        ),
+        (r#"{"signature":"signed"}"#, "no WAV path"),
+        (
+            r#"{"output":"missing.wav","signature":"signed"}"#,
+            "Cannot read the original design WAV",
+        ),
+    ] {
+        std::fs::write(&receipt, data).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .current_dir(dir.path())
+            .args([
+                "voice",
+                "create",
+                "--title",
+                "example",
+                "--from-design",
+                "design.json",
+                "--use-api-key",
+                "--json",
+            ])
+            .env_remove("FISH_API_KEY")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2));
+        let err: Value = serde_json::from_slice(&out.stderr).unwrap();
+        assert_eq!(err["error"]["code"], "invalid_input");
+        assert!(err["error"]["message"].as_str().unwrap().contains(message));
+    }
+}
+
+#[test]
+fn every_listed_operation_can_be_inspected() {
+    let binary = env!("CARGO_BIN_EXE_fishaudio");
+    let list = Command::new(binary)
+        .args(["api", "list", "--json"])
+        .output()
+        .unwrap();
+    let ops: Vec<Value> = serde_json::from_slice(&list.stdout).unwrap();
+    assert!(
+        ops.iter()
+            .any(|op| op["path"] == "/v1/tts" && op["method"] == "POST")
+    );
+    for op in ops {
+        let result = Command::new(binary)
+            .args([
+                "api",
+                "show",
+                op["method"].as_str().unwrap(),
+                op["path"].as_str().unwrap(),
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert!(result.status.success());
+        assert_eq!(serde_json::from_slice::<Value>(&result.stdout).unwrap(), op);
+    }
+}
+
+#[test]
+fn unknown_operation_reports_a_machine_readable_usage_error() {
+    let out = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+        .args(["api", "show", "get", "/missing", "--json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(out.stdout.is_empty());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&out.stderr).unwrap()["error"]["code"],
+        "unknown_operation"
+    );
+}
+
+#[test]
+fn headless_commands_with_a_missing_key_report_a_credential_error() {
+    let dir = tempfile::tempdir().unwrap();
+    for args in [
+        vec!["billing", "balance"],
+        vec!["tts", "hello", "-o", "headless.mp3"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .args(args)
+            .args(["--use-api-key", "--json"])
+            .env_remove("FISH_API_KEY")
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(3));
+        assert!(out.stdout.is_empty());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&out.stderr).unwrap()["error"]["code"],
+            "api_key_required"
+        );
+    }
+    assert!(dir.path().read_dir().unwrap().next().is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn signed_out_commands_use_the_home_directory_and_leave_previous_audio_alone() {
+    use std::fs;
+    let home = tempfile::tempdir().unwrap();
+    let old_audio = home.path().join("speech.mp3");
+    fs::write(&old_audio, b"earlier generation").unwrap();
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .current_dir(home.path())
+            .env("HOME", home.path())
+            .env_remove("FISH_API_KEY")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .args(args)
+            .arg("--json")
+            .output()
+            .unwrap()
+    };
+    for args in [&["auth", "status"][..], &["billing", "balance"]] {
+        let result = invoke(args);
+        assert_eq!(result.status.code(), Some(3));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&result.stderr).unwrap()["error"]["code"],
+            "login_required"
+        );
+    }
+    #[cfg(target_os = "macos")]
+    for _ in 0..2 {
+        let result = invoke(&["tts", "hello", "--play"]);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&result.stderr).unwrap()["error"]["code"],
+            "login_required"
+        );
+    }
+    let result = invoke(&["tts", "hello", "-o", "speech.mp3"]);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stderr).unwrap()["error"]["code"],
+        "output_exists"
+    );
+    assert_eq!(fs::read(old_audio).unwrap(), b"earlier generation");
+    let token_file = home.path().join(".fishaudio/auth.json");
+    fs::write(&token_file, b"fixture").unwrap();
+    assert!(invoke(&["auth", "logout"]).status.success());
+    assert!(!token_file.exists());
+}
+
+#[test]
+fn tts_inputs_and_stdout_errors_are_checked_before_synthesis() {
+    use std::{io::Write, process::Stdio};
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("script.txt"), "你好").unwrap();
+    std::fs::write(dir.path().join("invalid.txt"), [0xff]).unwrap();
+    for (args, input, expected) in [
+        (vec!["--file", "script.txt"], "", "api_key_required"),
+        (vec!["--stdin"], "一段测试", "api_key_required"),
+        (vec![], "一段测试", "api_key_required"),
+        (vec!["--file", "missing"], "", "invalid_input"),
+        (vec!["--file", "invalid.txt"], "", "invalid_input"),
+        (vec!["--stdin"], "   ", "invalid_input"),
+        (vec!["--live", "--stdin"], "   ", "invalid_input"),
+        (vec!["--live", "--file", "invalid.txt"], "", "invalid_input"),
+        (vec!["--live", "--file", "missing"], "", "invalid_input"),
+        (vec!["--live", "--stdin"], "你好", "api_key_required"),
+        (
+            vec!["--timestamps", "hello", "-o", "-"],
+            "",
+            "output_conflict",
+        ),
+        (
+            vec!["hello", "--model", "s3-pro-free", "--latency", "low"],
+            "",
+            "invalid_input",
+        ),
+        (
+            vec!["hello", "--model", "s2.1-pro-free", "--latency", "low"],
+            "",
+            "invalid_input",
+        ),
+        (vec!["hello", "-o", "-"], "", "output_conflict"),
+    ] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_fishaudio"));
+        cmd.current_dir(dir.path())
+            .arg("tts")
+            .args(&args)
+            .args(["--use-api-key", "--json"]);
+        if !args.contains(&"-o") {
+            cmd.args(["-o", "out.mp3"]);
+        }
+        let mut child = cmd
+            .env_remove("FISH_API_KEY")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        if !input.is_empty() {
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(input.as_bytes())
+                .unwrap();
+        }
+        let result = child.wait_with_output().unwrap();
+        assert!(result.stdout.is_empty());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&result.stderr).unwrap()["error"]["code"],
+            expected
+        );
+    }
+    for args in [
+        vec!["text", "--file", "script.txt"],
+        vec!["--stdin", "--file", "script.txt"],
+        vec!["text", "--stdin"],
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .arg("tts")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+    }
+    assert!(!dir.path().join("out.mp3").exists());
+}
+
+#[test]
+fn tts_help_exposes_defaults_and_rejects_unknown_models_before_synthesis() {
+    let bin = env!("CARGO_BIN_EXE_fishaudio");
+    let help = Command::new(bin).args(["tts", "--help"]).output().unwrap();
+    let help = String::from_utf8(help.stdout).unwrap();
+    assert!(help.contains("--live --stdin") && help.contains("timing.segments"));
+    assert!(help.contains("[default: s3-pro]") && help.contains("[default: balanced]"));
+    let invalid = Command::new(bin)
+        .args(["tts", "hello", "--model", "misspelled-model"])
+        .output()
+        .unwrap();
+    assert_eq!(invalid.status.code(), Some(2));
+    assert!(
+        String::from_utf8(invalid.stderr)
+            .unwrap()
+            .contains("misspelled-model")
+    );
+}
+
+#[test]
+fn top_up_checks_amounts_and_accepts_status_without_amount() {
+    let home = tempfile::tempdir().unwrap();
+    let check = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .args(["billing", "top-up"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for args in [
+        vec![],
+        vec!["--amount", "0.99"],
+        vec!["--amount", "1.001"],
+        vec!["--amount", "10000.01"],
+        vec!["status", "invalid/path"],
+    ] {
+        assert_eq!(check(&args).status.code(), Some(2));
+    }
+    for args in [
+        vec!["--amount", "1.00", "--no-wait"],
+        vec!["status", "cs_test", "--wait"],
+    ] {
+        let out = check(&args);
+        assert_eq!(
+            out.status.code(),
+            Some(3),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+#[test]
+fn invalid_voice_arguments_fail_before_lookup() {
+    for args in [
+        vec!["list", "--page", "0"],
+        vec!["list", "--page-size", "0"],
+        vec!["list", "--page-size", "101"],
+        vec!["list", "--query", " "],
+        vec!["list", "--language", ""],
+        vec!["get", "../wallet"],
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .arg("voice")
+            .args(args)
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        assert!(result.stdout.is_empty());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&result.stderr).unwrap()["error"]["code"],
+            "invalid_input"
+        );
+    }
+}
+
+#[test]
+fn workspace_validation_precedes_credentials_and_network() {
+    let temp = tempfile::tempdir().unwrap();
+    let output = temp.path().join("existing.wav");
+    std::fs::write(&output, b"keep").unwrap();
+    let id = "abcdef0123456789abcdef0123456789";
+    for args in [
+        vec!["delete", id],
+        vec!["update", id],
+        vec!["update", id, "--title", " "],
+        vec!["create", "--title", "Test", "--audio", "missing.wav"],
+        vec![
+            "create", "--title", "Test", "--audio", "one", "--text", "a", "--text", "b",
+        ],
+        vec!["list", "--use-api-key"],
+        vec!["list", "--mine", "--workspace", "../bad"],
+        vec!["design", ""],
+        vec!["design", "Warm voice", "-o", output.to_str().unwrap()],
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .arg("voice")
+            .args(args)
+            .arg("--json")
+            .env_remove("FISH_API_KEY")
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&result.stderr).unwrap()["error"]["code"],
+            "invalid_input"
+        );
+        assert!(result.stdout.is_empty());
+    }
+    assert_eq!(std::fs::read(output).unwrap(), b"keep");
+}
+
+#[test]
+#[cfg(unix)]
+fn read_only_session_rejects_write_commands_even_with_a_key_in_the_environment() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let dir = tempfile::tempdir().unwrap();
+    let session = dir.path().join(".fishaudio");
+    fs::create_dir(&session).unwrap();
+    fs::set_permissions(&session, fs::Permissions::from_mode(0o700)).unwrap();
+    let file = session.join("auth.json");
+    fs::write(&file,br#"{"scope":"cli:read","device":{"mode":"issued","expires_at":4102444800,"team_id":"fixture-team","key_id":"fixture-id","api_key":"fixture-device","revocation_token":"fixture-revoke","scopes":["models:read"]},"access_token":"fixture","refresh_token":"fixture","expires_at":4102444800}"#).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/tone.mp3");
+    let input = fixture.to_str().unwrap();
+    for args in [
+        vec!["asr", input],
+        vec!["dictionary", "create", "--name", "Read-only fixture"],
+        vec![
+            "audio",
+            "infill",
+            "--prefix",
+            input,
+            "--transcript",
+            "hello",
+            "-o",
+            "out.wav",
+        ],
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .current_dir(dir.path())
+            .env("HOME", dir.path())
+            .env("FISH_API_KEY", "fixture")
+            .args(args)
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(3));
+        assert_eq!(
+            serde_json::from_slice::<Value>(&output.stderr).unwrap()["error"]["code"],
+            "scope_required"
+        );
+        assert!(output.stdout.is_empty());
+        assert!(!dir.path().join("out.wav").exists());
+    }
+}
+
+#[test]
+fn live_asr_validates_its_source_model_and_output_before_auth() {
+    let cli = env!("CARGO_BIN_EXE_fishaudio");
+    let help = Command::new(cli).args(["asr", "--help"]).output().unwrap();
+    assert!(
+        String::from_utf8(help.stdout)
+            .unwrap()
+            .contains("--mic --language zh")
+    );
+    let audio = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/tone.mp3");
+    for (args, code) in [
+        (vec!["--live", audio, "--model", "transcribe-1"], 2),
+        (vec![audio, "--model", "transcribe-stream-2"], 2),
+        (vec!["--mic", audio], 2),
+        (vec!["--live"], 2),
+        (vec!["--live", "missing.wav", "--jsonl"], 2),
+        (vec!["--jsonl", audio], 2),
+        (vec!["--live", audio, "--jsonl", "--json"], 2),
+        (vec!["--live", audio, "--jsonl"], 3),
+    ] {
+        let out = Command::new(cli)
+            .arg("asr")
+            .args(&args)
+            .arg("--use-api-key")
+            .env_remove("FISH_API_KEY")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(code), "{args:?}");
+        assert!(out.stdout.is_empty());
+        if code == 3 {
+            let e: serde_json::Value = serde_json::from_slice(&out.stderr).unwrap();
+            assert_eq!(e["error"]["code"], "api_key_required");
+        }
+    }
+}
+
+#[test]
+fn offline_help_connects_protocols_and_nested_agent_request_types() {
+    let invoke = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let protocols: Vec<Value> =
+        serde_json::from_slice(&invoke(&["api", "protocols", "--json"]).stdout).unwrap();
+    assert_eq!(protocols.len(), 4);
+    for op in protocols {
+        let path = op["path"].as_str().unwrap();
+        let detail = invoke(&["api", "show", "ws", path, "--json"]);
+        assert_eq!(serde_json::from_slice::<Value>(&detail.stdout).unwrap(), op);
+    }
+    let detail = invoke(&[
+        "api",
+        "show",
+        "POST",
+        "/v1/agent/agents",
+        "--schema",
+        "--json",
+    ]);
+    let operation: Value = serde_json::from_slice(&detail.stdout).unwrap();
+    assert!(operation["response_schema"]["content"]["403"]["description"].is_string());
+    let schema = &operation["request_schema"];
+    let name = schema["content"]["application/json"]["$ref"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("#/components/schemas/")
+        .unwrap();
+    assert!(schema["components"]["schemas"][name]["properties"].is_object());
+    for args in [
+        vec!["tts", "--format", "bad", "--json"],
+        vec!["duplex", "converse", "--jsonl", "--unknown"],
+    ] {
+        let bad = invoke(&args);
+        assert_eq!(bad.status.code(), Some(2));
+        assert!(bad.stdout.is_empty());
+        let err: Value = serde_json::from_slice(&bad.stderr).unwrap();
+        assert_eq!(err["error"]["code"], "invalid_input");
+    }
+}
+
+#[test]
+fn model_and_phone_inputs_fail_before_sending_a_request() {
+    let cases: &[(&[&str], &str)] = &[
+        (
+            &[
+                "model", "create", "--title", "Voice", "--audio", "one.wav", "--audio", "two.wav",
+                "--text", "one",
+            ],
+            "one transcript",
+        ),
+        (
+            &["model", "update", "0123456789abcdef0123456789abcdef"],
+            "at least one",
+        ),
+        (
+            &["model", "delete", "0123456789abcdef0123456789abcdef"],
+            "--yes",
+        ),
+        (
+            &["agent", "phone", "buy", "--number", "+12025550123"],
+            "--yes",
+        ),
+        (
+            &[
+                "agent",
+                "call",
+                "start",
+                "--agent",
+                "demo",
+                "--from-number-id",
+                "line",
+                "--to",
+                "invalid",
+                "--yes",
+            ],
+            "E.164",
+        ),
+        (&["agent", "phone", "release", "demo"], "--yes"),
+        (&["agent", "call", "end", "demo"], "--yes"),
+    ];
+    for (args, message) in cases {
+        let output = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .args(*args)
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert!(
+            error["error"]["message"]
+                .as_str()
+                .unwrap()
+                .contains(message),
+            "{args:?}: {error}"
+        );
+    }
+}
+
+#[test]
+fn non_tty_login_fails_fast_and_config_dir_isolates_session() {
+    use std::process::Stdio;
+    let temp = tempfile::tempdir().unwrap();
+    let config_dir = temp.path().join("fishaudio-cfg");
+    let bin = env!("CARGO_BIN_EXE_fishaudio");
+
+    // Non-TTY auth login returns interactive_login_required (exit 3) without waiting
+    let login = Command::new(bin)
+        .args(["auth", "login", "--json"])
+        .env("FISHAUDIO_CONFIG_DIR", &config_dir)
+        .env_remove("FISH_API_KEY")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    assert_eq!(login.status.code(), Some(3));
+    let err: Value = serde_json::from_slice(&login.stderr).unwrap();
+    assert_eq!(err["error"]["code"], "interactive_login_required");
+
+    // Empty FISHAUDIO_CONFIG_DIR without FISH_API_KEY returns login_required (even if real HOME has auth.json)
+    let status = Command::new(bin)
+        .args(["auth", "status", "--json"])
+        .env("FISHAUDIO_CONFIG_DIR", &config_dir)
+        .env_remove("FISH_API_KEY")
+        .output()
+        .unwrap();
+    assert_eq!(
+        status.status.code(),
+        Some(3),
+        "{}",
+        String::from_utf8_lossy(&status.stderr)
+    );
+    let err: Value = serde_json::from_slice(&status.stderr).unwrap();
+    assert_eq!(err["error"]["code"], "login_required");
+    assert!(
+        err["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("FISH_API_KEY")
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn update_check_self_replace_redirect_and_checksum_rejection() {
+    use flate2::{Compression, write::GzEncoder};
+    use sha2::{Digest, Sha256};
+    use std::os::unix::fs::symlink;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+    use std::thread;
+    use tiny_http::{Header, Response, Server};
+
+    let temp = tempfile::tempdir().unwrap();
+    let bin_dir = temp.path().join("bin");
+    std::fs::create_dir_all(&bin_dir).unwrap();
+    let fishaudio_copy = bin_dir.join("fishaudio");
+    let fa_link = bin_dir.join("fa");
+    std::fs::copy(env!("CARGO_BIN_EXE_fishaudio"), &fishaudio_copy).unwrap();
+    symlink("fishaudio", &fa_link).unwrap();
+
+    // Build a valid archive containing an executable fixture that answers --version with 99.0.0.
+    let fake_bin = b"#!/bin/sh\necho 'fishaudio 99.0.0'\n";
+    let mut gz = GzEncoder::new(Vec::new(), Compression::default());
+    {
+        let mut builder = tar::Builder::new(&mut gz);
+        let mut header = tar::Header::new_gnu();
+        header.set_size(fake_bin.len() as u64);
+        header.set_mode(0o755);
+        header.set_cksum();
+        builder
+            .append_data(&mut header, "fishaudio", &fake_bin[..])
+            .unwrap();
+        builder.finish().unwrap();
+    }
+    let archive_bytes = gz.finish().unwrap();
+    let digest_hex = {
+        let d = Sha256::digest(&archive_bytes);
+        d.iter().map(|b| format!("{b:02x}")).collect::<String>()
+    };
+
+    // Determine compile-time target by asking the binary itself via update --check.
+    let server = Arc::new(Server::http("127.0.0.1:0").unwrap());
+    let addr = server.server_addr().to_ip().unwrap();
+    let base_url = format!("http://{addr}");
+
+    let shutdown = Arc::new(AtomicBool::new(false));
+    let tamper_checksum = Arc::new(AtomicBool::new(false));
+    let serve_404 = Arc::new(AtomicBool::new(false));
+
+    let srv = Arc::clone(&server);
+    let stop = Arc::clone(&shutdown);
+    let tamper = Arc::clone(&tamper_checksum);
+    let not_found = Arc::clone(&serve_404);
+    let archive_clone = archive_bytes.clone();
+    let digest_clone = digest_hex.clone();
+    let base_clone = base_url.clone();
+
+    let handle = thread::spawn(move || {
+        while !stop.load(Ordering::Relaxed) {
+            let Ok(Some(req)) = srv.recv_timeout(std::time::Duration::from_millis(50)) else {
+                continue;
+            };
+            let url = req.url().to_string();
+            if not_found.load(Ordering::Relaxed) {
+                let _ = req.respond(Response::from_string("not found").with_status_code(404));
+                continue;
+            }
+            if url == "/latest.json" {
+                let _ = req.respond(Response::from_string(
+                    r#"{"version":"99.0.0","tag":"v99.0.0"}"#,
+                ));
+            } else if url == "/download/v99.0.0/SHA256SUMS" {
+                let sum = if tamper.load(Ordering::Relaxed) {
+                    "0".repeat(64)
+                } else {
+                    digest_clone.clone()
+                };
+                // Cover all supported Unix targets so this test passes on macOS/Linux arm64/x86_64.
+                let body = [
+                    "aarch64-apple-darwin",
+                    "x86_64-apple-darwin",
+                    "x86_64-unknown-linux-gnu",
+                    "aarch64-unknown-linux-gnu",
+                ]
+                .into_iter()
+                .map(|t| format!("{sum}  fishaudio-v99.0.0-{t}.tar.gz\n"))
+                .collect::<String>();
+                let _ = req.respond(Response::from_string(body));
+            } else if url.starts_with("/download/v99.0.0/fishaudio-v99.0.0-")
+                && url.ends_with(".tar.gz")
+            {
+                // Simulate GitHub Release 302 redirect to CDN asset path.
+                let loc = Header::from_bytes(
+                    &b"Location"[..],
+                    format!("{base_clone}/cdn/archive.tar.gz").as_bytes(),
+                )
+                .unwrap();
+                let _ = req.respond(
+                    Response::from_string("")
+                        .with_status_code(302)
+                        .with_header(loc),
+                );
+            } else if url == "/cdn/archive.tar.gz" {
+                let _ = req.respond(Response::from_data(archive_clone.clone()));
+            } else {
+                let _ = req.respond(Response::from_string("not found").with_status_code(404));
+            }
+        }
+    });
+
+    // 1. Check for updates (--check --json)
+    let check = Command::new(&fa_link)
+        .args(["update", "--check", "--json", "--base-url", &base_url])
+        .output()
+        .unwrap();
+    assert_eq!(
+        check.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let check_json: Value = serde_json::from_slice(&check.stdout).unwrap();
+    assert_eq!(check_json["update_available"], true);
+    assert_eq!(check_json["latest_version"], "99.0.0");
+
+    // 2. Downgrade without --force fails with exit 2
+    let downgrade = Command::new(&fa_link)
+        .args([
+            "update",
+            "--version",
+            "0.0.1",
+            "--json",
+            "--base-url",
+            &base_url,
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(downgrade.status.code(), Some(2));
+    let err_json: Value = serde_json::from_slice(&downgrade.stderr).unwrap();
+    assert_eq!(err_json["error"]["code"], "invalid_input");
+
+    // 3. 404 returns release_unavailable
+    serve_404.store(true, Ordering::Relaxed);
+    let missing = Command::new(&fa_link)
+        .args(["update", "--check", "--json", "--base-url", &base_url])
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(1));
+    let missing_json: Value = serde_json::from_slice(&missing.stderr).unwrap();
+    assert_eq!(missing_json["error"]["code"], "release_unavailable");
+    assert_eq!(missing_json["error"]["http_status"], 404);
+    serve_404.store(false, Ordering::Relaxed);
+
+    // 4. Tampered SHA256SUMS aborts with checksum_mismatch and leaves binary untouched
+    tamper_checksum.store(true, Ordering::Relaxed);
+    let bad = Command::new(&fa_link)
+        .args(["update", "--json", "--base-url", &base_url])
+        .output()
+        .unwrap();
+    assert_eq!(bad.status.code(), Some(1));
+    let bad_json: Value = serde_json::from_slice(&bad.stderr).unwrap();
+    assert_eq!(bad_json["error"]["code"], "checksum_mismatch");
+    tamper_checksum.store(false, Ordering::Relaxed);
+
+    // 5. Real self-update via `fa` symlink follows 302 redirect, verifies SHA-256, smoke-checks, and replaces `fishaudio`
+    let upgraded = Command::new(&fa_link)
+        .args(["update", "--yes", "--json", "--base-url", &base_url])
+        .output()
+        .unwrap();
+    assert_eq!(
+        upgraded.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&upgraded.stderr)
+    );
+    let up_json: Value = serde_json::from_slice(&upgraded.stdout).unwrap();
+    assert_eq!(up_json["status"], "updated");
+    assert_eq!(up_json["version"], "99.0.0");
+    assert_eq!(up_json["sha256"], digest_hex);
+
+    // Verify `fa` symlink still resolves to `fishaudio` and now runs the upgraded 99.0.0 executable
+    assert_eq!(
+        std::fs::read_link(&fa_link).unwrap(),
+        std::path::Path::new("fishaudio")
+    );
+    let ver = Command::new(&fa_link).arg("--version").output().unwrap();
+    assert_eq!(ver.status.code(), Some(0));
+    assert_eq!(
+        String::from_utf8_lossy(&ver.stdout).trim(),
+        "fishaudio 99.0.0"
+    );
+
+    shutdown.store(true, Ordering::Relaxed);
+    let _ = handle.join();
+}

@@ -1,0 +1,341 @@
+use crate::terminal::one_line;
+use crate::valid_id;
+mod design;
+mod workspace;
+
+use crate::{Output, auth, failure};
+use anyhow::{Context, Result, ensure};
+use clap::Subcommand;
+use design::Design;
+use reqwest::{StatusCode, blocking::Client};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use workspace::{Create, Delete, Lookup, Update};
+
+const DESIGN_EXAMPLE: &str = r#"Save a designed voice and use it for a new line (shell with jq):
+  fishaudio voice design "A warm Mandarin narrator" --language zh --text "早上好。" -o candidate.wav --json > design.json
+  fishaudio voice create --from-design design.json --title "中文旁白" --json > voice.json
+  fishaudio tts "今天我们去海边散步。" --voice "$(jq -er .id voice.json)"
+
+Keep the WAV and JSON receipt together. The receipt includes your design prompt.
+Create saves a private voice with the prompt as its description. Use --description to override it.
+The selected audio is the default preview unless you pass --no-sample.
+Without jq, read id from voice.json and pass its value to --voice."#;
+
+#[derive(Subcommand)]
+pub(super) enum Action {
+    /// Browse public voices or search your workspace with --mine
+    #[command(
+        after_long_help = "Find a voice and synthesize with its ID:\n  fa voice list --language zh --page-size 3 --json\n  fa tts '你好' --voice VOICE_ID -o greeting.mp3\nUse an id from items[].id in the list response."
+    )]
+    List {
+        #[command(flatten)]
+        lookup: Lookup,
+        /// Search voice titles, descriptions and tags
+        #[arg(long)]
+        query: Option<String>,
+        /// Filter by language code, e.g. zh or en
+        #[arg(long)]
+        language: Option<String>,
+        /// Filter by tag (repeat for multiple tags)
+        #[arg(long = "tag")]
+        tags: Vec<String>,
+        /// Sort order (score, task_count or created_at)
+        #[arg(long, value_parser = ["score", "task_count", "created_at"])]
+        sort_by: Option<String>,
+        /// Filter by title language code
+        #[arg(long)]
+        title_language: Option<String>,
+        /// Page number, starting at 1
+        #[arg(long, default_value_t = 1)]
+        page: u32,
+        /// Voices per page (1 to 100)
+        #[arg(long, default_value_t = 10)]
+        page_size: u32,
+    },
+    /// Show a public voice or a workspace voice with --mine
+    Get {
+        id: String,
+        #[command(flatten)]
+        lookup: Lookup,
+    },
+    /// Save a private workspace voice from audio samples or a Voice Design receipt
+    #[command(after_long_help = DESIGN_EXAMPLE)]
+    Create(Create),
+    /// Edit the title or description of a workspace voice
+    Update(Update),
+    /// Permanently delete a voice from the selected workspace
+    Delete(Delete),
+    /// Design one voice from a description and preview or save its WAV
+    #[command(after_long_help = DESIGN_EXAMPLE)]
+    Design(Design),
+}
+
+#[derive(Deserialize, Serialize)]
+struct Voice {
+    #[serde(rename(deserialize = "_id"))]
+    id: String,
+    title: String,
+    languages: Vec<String>,
+    description: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    visibility: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<String>,
+    tags: Vec<String>,
+    author: Author,
+    state: String,
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+#[derive(Deserialize, Serialize)]
+struct Author {
+    nickname: String,
+}
+
+#[derive(Deserialize)]
+struct Page {
+    items: Vec<Voice>,
+    has_more: Option<bool>,
+    total: u64,
+    total_is_exact: bool,
+}
+
+impl Voice {
+    fn title(&self) -> String {
+        let title = one_line(&self.title);
+        if title.is_empty() {
+            "(untitled)".to_owned()
+        } else {
+            title
+        }
+    }
+
+    fn details(&self) -> String {
+        let mut lines = vec![self.title(), format!("ID: {}", self.id)];
+        for (label, value) in [
+            ("Author", self.author.nickname.as_str()),
+            ("Languages", &self.languages.join(", ")),
+            ("Tags", &self.tags.join(", ")),
+            ("Source", self.source.as_deref().unwrap_or("")),
+            ("Visibility", self.visibility.as_deref().unwrap_or("")),
+            ("Type", &self.kind),
+            ("State", &self.state),
+            ("Description", &self.description),
+        ] {
+            let clean = one_line(value);
+            if !clean.is_empty() {
+                lines.push(format!("{label}: {clean}"));
+            }
+        }
+        lines.join("\n")
+    }
+}
+
+pub(super) fn execute(action: Action, json_mode: bool) -> Result<Output> {
+    fetch(action, &auth::http()?, auth::ISSUER, json_mode)
+}
+
+fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Result<Output> {
+    match action {
+        Action::List {
+            lookup,
+            query,
+            language,
+            tags,
+            sort_by,
+            title_language,
+            page,
+            page_size,
+        } => {
+            if page == 0 || !(1..=100).contains(&page_size) {
+                return Err(failure(
+                    "invalid_input",
+                    2,
+                    "Use --page 1 or greater and --page-size between 1 and 100.",
+                ));
+            }
+            let mut request = client
+                .get(lookup.endpoint(issuer)?)
+                .query(&[("page_number", page), ("page_size", page_size)]);
+            for (key, value) in [
+                ("title", query),
+                ("language", language),
+                ("sort_by", sort_by),
+                ("title_language", title_language),
+            ] {
+                if let Some(value) = value {
+                    if value.trim().is_empty() {
+                        return Err(failure(
+                            "invalid_input",
+                            2,
+                            "Search and language filters must contain text.",
+                        ));
+                    }
+                    request = request.query(&[(key, value.trim())]);
+                }
+            }
+            for tag in tags {
+                if tag.trim().is_empty() {
+                    return Err(failure("invalid_input", 2, "Tags must contain text."));
+                }
+                request = request.query(&[("tag", tag.trim())]);
+            }
+            let result: Page =
+                auth::checked(lookup.authorize(request, client)?.send(), "List voices")?
+                    .json()
+                    .context("Invalid voice list response")?;
+            let mut lines = Vec::new();
+            for voice in &result.items {
+                ensure!(valid_id(&voice.id), "Invalid voice ID in list response");
+                lines.push(format!("{}  {}", voice.id, voice.title()));
+            }
+            if lines.is_empty() {
+                lines.push(format!("No voices found on page {page}."));
+            } else if result.has_more == Some(true) {
+                lines.push(format!("More results: use --page {}", u64::from(page) + 1));
+            }
+            Ok(Output::new(
+                json!({
+                    "page":page, "page_size":page_size, "has_more":result.has_more,
+                    "total":result.total, "total_is_exact":result.total_is_exact, "items":result.items
+                }),
+                lines.join("\n"),
+            ))
+        }
+        Action::Get { id, lookup } => {
+            if !valid_id(&id) {
+                return Err(failure(
+                    "invalid_input",
+                    2,
+                    "Use a 32-character hexadecimal voice ID from 'fa voice list'.",
+                ));
+            }
+            let id = id.to_ascii_lowercase();
+            let request = client.get(format!("{}/{id}", lookup.endpoint(issuer)?));
+            let response = lookup.authorize(request, client)?.send();
+            if let Ok(res) = &response
+                && (res.status() == StatusCode::NOT_FOUND
+                    || (!lookup.mine && res.status() == StatusCode::FORBIDDEN))
+            {
+                let meta = auth::extract_headers(res.headers());
+                return Err(crate::failure_with_meta(
+                    "voice_unavailable",
+                    1,
+                    if lookup.mine { "Voice unavailable in this workspace. Check the ID with 'fa voice list --mine'." } else { "Voice unavailable for public lookup. Check the ID with 'fa voice list'." }
+                        .to_owned(),
+                    Some(res.status().as_u16()),
+                    meta.request_id,
+                    meta.upstream_code,
+                ));
+            }
+            let voice: Voice = auth::checked(response, "Get voice")?
+                .json()
+                .context("Invalid voice detail response")?;
+            ensure!(voice.id == id, "Unexpected voice ID in detail response");
+            Ok(Output::new(json!(voice), voice.details()))
+        }
+        Action::Create(args) => workspace::create(args, client, issuer, json_mode),
+        Action::Update(args) => workspace::update(args, client, issuer),
+        Action::Delete(args) => workspace::delete(args, client, issuer),
+        Action::Design(args) => design::execute(args, client, issuer, json_mode),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Failure;
+    use std::{thread, time::Duration};
+    use tiny_http::{Response, Server};
+    use url::Url;
+
+    const ID: &str = "0123456789abcdef0123456789abcdef";
+
+    fn list(page: u32) -> Action {
+        Action::List {
+            lookup: Lookup::default(),
+            query: Some("旁白 & calm".into()),
+            language: Some("zh".into()),
+            tags: vec![],
+            sort_by: None,
+            title_language: None,
+            page,
+            page_size: 1,
+        }
+    }
+
+    #[test]
+    fn discover_and_inspect_a_voice_anonymously() {
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let issuer = format!("http://{}", server.server_addr());
+        let client = Client::builder().no_proxy().build().unwrap();
+        let worker = thread::spawn(move || {
+            let voice = json!({"_id": ID, "title":"Soft\nvoice", "description":"quiet\u{1b}[2J",
+                "author":{"nickname":"example"}, "tags":["calm"], "languages":["zh"], "state":"trained", "type":"tts"});
+            for page in 1..=5 {
+                let r = server
+                    .recv_timeout(Duration::from_secs(3))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(r.method().as_str(), "GET");
+                assert!(!r.headers().iter().any(|h| h.field.equiv("Authorization")));
+                let url = Url::parse("http://localhost")
+                    .unwrap()
+                    .join(r.url())
+                    .unwrap();
+                let (data, status) = if page <= 2 {
+                    assert_eq!(url.path(), "/model");
+                    let q: std::collections::HashMap<_, _> = url.query_pairs().collect();
+                    assert_eq!(q["title"], "旁白 & calm");
+                    assert_eq!(q["language"], "zh");
+                    assert_eq!(q["page_number"], page.to_string());
+                    assert_eq!(q["page_size"], "1");
+                    let items = if page == 1 { vec![&voice] } else { vec![] };
+                    (
+                        json!({"items":items,"total":1,"has_more":false,"total_is_exact":true}),
+                        200,
+                    )
+                } else {
+                    assert_eq!(url.path(), format!("/model/{ID}"));
+                    (
+                        voice.clone(),
+                        match page {
+                            3 => 200,
+                            4 => 404,
+                            _ => 403,
+                        },
+                    )
+                };
+                r.respond(Response::from_string(data.to_string()).with_status_code(status))
+                    .unwrap();
+            }
+        });
+        let first = fetch(list(1), &client, &issuer, false).unwrap();
+        assert_eq!(first.human, format!("{ID}  Soft voice"));
+        assert_eq!(first.data["items"][0]["id"], ID);
+        let empty = fetch(list(2), &client, &issuer, false).unwrap();
+        assert!(empty.human.contains("No voices") && empty.data["items"] == json!([]));
+        let get = || {
+            fetch(
+                Action::Get {
+                    id: ID.to_uppercase(),
+                    lookup: Lookup::default(),
+                },
+                &client,
+                &issuer,
+                false,
+            )
+        };
+        let detail = get().unwrap();
+        assert_eq!(detail.data, first.data["items"][0]);
+        assert!(detail.human.contains("Languages: zh") && !detail.human.contains('\x1b'));
+        for status in [404, 403] {
+            let error = get().err().unwrap();
+            let failure = error.downcast_ref::<Failure>().unwrap();
+            assert_eq!((failure.0, failure.3), ("voice_unavailable", Some(status)));
+        }
+        worker.join().unwrap();
+    }
+}

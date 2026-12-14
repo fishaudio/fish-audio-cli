@@ -1,0 +1,114 @@
+name: Publish package repositories
+
+on:
+  workflow_call:
+    secrets:
+      DISTRIBUTION_APP_PRIVATE_KEY:
+        required: false
+      APT_SIGNING_KEY:
+        required: false
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-package-repositories
+  cancel-in-progress: false
+
+jobs:
+  latest:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - id: release
+        name: Select the latest public stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_CLIENT_ID: ${{ vars.DISTRIBUTION_APP_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          if [[ $(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility) != public ]]; then
+            echo "::notice::Package publishing requires a public CLI release."
+            exit 0
+          fi
+          if [[ -z "$APP_CLIENT_ID" ]]; then
+            echo "::warning::Configure DISTRIBUTION_APP_CLIENT_ID to enable package publishing."
+            exit 0
+          fi
+          tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  sync:
+    needs: latest
+    if: needs.latest.outputs.tag != ''
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [homebrew-tap, apt]
+    env:
+      TAG: ${{ needs.latest.outputs.tag }}
+      CHANNEL: ${{ matrix.channel }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Download and verify the published assets
+        run: |
+          set -euo pipefail
+          base="https://github.com/fishaudio/fish-audio-cli/releases/download/$TAG"
+          mkdir -p "dist/download/$TAG"
+          cd "dist/download/$TAG"
+          curl --fail --silent --show-error --location --retry 3 -O "$base/SHA256SUMS"
+          if [[ "$CHANNEL" == apt ]]; then
+            for arch in amd64 arm64; do
+              file="fishaudio_${TAG#v}_$arch.deb"
+              curl --fail --silent --show-error --location --retry 3 -O "$base/$file"
+              grep -F "  $file" SHA256SUMS | sha256sum --check --strict
+            done
+          fi
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        with:
+          client-id: ${{ vars.DISTRIBUTION_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DISTRIBUTION_APP_PRIVATE_KEY }}
+          owner: fishaudio
+          repositories: ${{ matrix.channel }}
+          permission-contents: write
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: fishaudio/${{ matrix.channel }}
+          ref: main
+          token: ${{ steps.app.outputs.token }}
+          path: channel
+      - name: Generate the Homebrew formula
+        if: matrix.channel == 'homebrew-tap'
+        run: |
+          mkdir -p channel/Formula
+          python3 scripts/homebrew.py "$TAG" "dist/download/$TAG/SHA256SUMS" > channel/Formula/fishaudio.rb
+          ruby -c channel/Formula/fishaudio.rb
+      - name: Install APT repository tools
+        if: matrix.channel == 'apt'
+        run: sudo apt-get update -qq && sudo apt-get install -y apt-utils dpkg-dev gnupg
+      - name: Update and sign the APT repository
+        if: matrix.channel == 'apt'
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: bash scripts/publish_apt.sh "$TAG" channel
+      - name: Commit changed files to the package repository
+        working-directory: channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git add -A
+          if git diff --cached --quiet; then exit 0; fi
+          latest=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          if [[ "$latest" != "$TAG" ]]; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m "Publish Fish Audio CLI $TAG"
+          git push origin HEAD:main
