@@ -10,9 +10,13 @@ Run `fa licenses` offline to read the project license and dependency notices, in
 
 ## Install precompiled binaries
 
-The installer selects the binary for your platform and verifies its SHA-256 checksum. macOS and glibc-based Linux share one installer for ARM64 and x86-64. Windows x64 uses PowerShell.
+Choose one method to avoid duplicate copies of `fa` on your PATH. Use [Homebrew](#homebrew) on macOS or Linux, [APT](#apt) on Debian or Ubuntu, or the installer below.
 
-The following commands require a publicly downloadable [GitHub Release](https://github.com/fishaudio/fish-audio-cli/releases/latest). For restricted releases, use the GitHub CLI instructions below.
+On Linux, check your architecture with `uname -m` and your glibc version with `getconf GNU_LIBC_VERSION`. The 0.1.2 binaries require glibc 2.34 or later on x86-64 (amd64) and 2.39 or later on ARM64 (aarch64).
+
+### Install with a script
+
+The installer downloads the binary for your platform from [GitHub Releases](https://github.com/fishaudio/fish-audio-cli/releases/latest) and verifies its SHA-256 checksum. For restricted releases, use the [GitHub CLI instructions](#install-with-github-cli).
 
 macOS and Linux (including glibc-based WSL)
 
@@ -28,8 +32,6 @@ Windows x64 (PowerShell 5.1 or later)
 
 ### Package managers
 
-Choose one installation method to avoid multiple copies of `fa` on your PATH.
-
 #### Homebrew
 
 On macOS or Linux, install from the [Fish Audio tap](https://github.com/fishaudio/homebrew-tap).
@@ -41,9 +43,7 @@ fa --version
 
 #### APT
 
-On Debian or Ubuntu, use the [signed Fish Audio repository](https://github.com/fishaudio/apt). Version 0.1.2 requires glibc 2.34 or later on amd64 and 2.39 or later on arm64. Check your system with `dpkg --print-architecture` and `getconf GNU_LIBC_VERSION`.
-
-Run this once with `curl` and `sudo` installed. It verifies the signing key and limits its use to this repository.
+On Debian or Ubuntu with `curl` and `sudo` installed, run this once to add the [signed Fish Audio repository](https://github.com/fishaudio/apt). It verifies the signing key and limits its use to this repository.
 
 ```sh
 (
