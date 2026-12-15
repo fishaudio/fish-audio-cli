@@ -128,6 +128,43 @@ fn every_named_operation_sends_its_declared_arguments() {
 }
 
 #[test]
+fn draft_config_preserves_custom_llm_timeout() {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let api = local(&server);
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("draft.json");
+    let name = "update-draft-config";
+    let op = operations().iter().find(|op| op.command == name).unwrap();
+    let parsed = commands(Command::new("agent"))
+        .try_get_matches_from(["agent", name, "demo", "--body", path.to_str().unwrap()])
+        .unwrap();
+    for timeout in [json!(1000), json!(10000), json!(60000), Value::Null] {
+        let body = json!({"llm":{"custom":{
+            "base_url":"https://example.invalid/v1", "model":"demo",
+            "response_timeout_ms":timeout
+        }}});
+        fs::write(&path, body.to_string()).unwrap();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut request = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(request.method().as_str(), "PATCH");
+                assert_eq!(request.url(), "/v1/agent/agents/demo/config");
+                let payload: Value = serde_json::from_reader(request.as_reader()).unwrap();
+                assert_eq!(payload, body);
+                request
+                    .respond(Reply::from_string(payload.to_string()))
+                    .unwrap();
+            });
+            let result = dispatch(&api, name, parsed.subcommand().unwrap().1, Some(op)).unwrap();
+            assert_eq!(result.data, body);
+        });
+    }
+}
+
+#[test]
 fn delete_refuses_stale_name_or_mismatched_lookup() {
     let server = Server::http("127.0.0.1:0").unwrap();
     let api = local(&server);
