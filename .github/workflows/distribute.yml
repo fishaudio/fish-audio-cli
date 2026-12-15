@@ -1,7 +1,9 @@
 name: Publish package repositories
 
 on:
-  workflow_call:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -15,8 +17,12 @@ jobs:
   latest:
     if: >-
       github.repository == 'fishaudio/fish-audio-cli' &&
-      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
-       (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')))
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.path == '.github/workflows/release.yml' &&
+        startsWith(github.event.workflow_run.head_branch, 'v')))
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.release.outputs.tag }}
@@ -26,25 +32,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           APP_CLIENT_ID: ${{ vars.DISTRIBUTION_APP_CLIENT_ID }}
+          RELEASE_REF: ${{ github.event.workflow_run.head_branch }}
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           if [[ $(gh api "repos/$GITHUB_REPOSITORY" --jq .visibility) != public ]]; then
             echo "::notice::Package publishing requires a public CLI release."
             exit 0
           fi
-          if [[ -z "$APP_CLIENT_ID" ]]; then
-            echo "::warning::Configure DISTRIBUTION_APP_CLIENT_ID to enable package publishing."
-            exit 0
-          fi
+          # Only use the published stable release. Never check out the triggering
+          # run's code or consume its workflow artifacts with distribution secrets.
+          if [[ $GITHUB_EVENT_NAME == workflow_run && ! $RELEASE_REF =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then exit 0; fi
           tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
           [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ $GITHUB_EVENT_NAME == workflow_run ]]; then
+            if [[ $tag != "$RELEASE_REF" ]]; then
+              echo "::notice::Skipping a build that is not the latest published release."
+              exit 0
+            fi
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$tag" --jq .sha)
+            [[ $sha == "$RELEASE_SHA" ]] || { echo "::error::Release commit mismatch"; exit 1; }
+          fi
+          : "${APP_CLIENT_ID:?Configure DISTRIBUTION_APP_CLIENT_ID to publish packages}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
   sync:
     needs: latest
-    if: >-
-      needs.latest.outputs.tag != '' &&
-      (github.ref == 'refs/heads/main' || github.ref_name == needs.latest.outputs.tag)
+    if: needs.latest.outputs.tag != ''
     environment: distribution
     runs-on: ubuntu-latest
     strategy:
