@@ -524,7 +524,9 @@ The Release workflow verifies the main regression and security jobs for the exac
 
 ### Publish to Homebrew and APT
 
-Stable tag releases also produce native amd64 and arm64 Debian packages. The [package workflow](.github/workflows/distribute.yml) syncs the latest public stable release, using its published checksums and archives. It skips internal repositories. For initial setup:
+Stable tag releases also produce native amd64 and arm64 Debian packages. After **Release** succeeds, check the separate [Publish package repositories](.github/workflows/distribute.yml) run on `main`. It syncs only the latest public stable tag and verifies the build commit before using the published checksums and archives. Rebuilding that tag can retry the sync without replacing the release. Check both sync jobs and the APT Pages deployment before announcing availability.
+
+For initial setup:
 
 1. Install a dedicated GitHub App with Contents read/write access on `fishaudio/homebrew-tap` and `fishaudio/apt` only. Allow it to push to their default `main` branches. Set the CLI repository variable `DISTRIBUTION_APP_CLIENT_ID` for this app. Restrict the `distribution` GitHub environment to `main` and protected `v*` tags. Store `DISTRIBUTION_APP_PRIVATE_KEY` in that environment.
 2. Store a dedicated ASCII-armored, noninteractive OpenPGP signing key in the same environment as `APT_SIGNING_KEY`. Keep a secure backup. Enable GitHub Pages on the root of the APT repository's `main` branch. The first sync publishes the public key. A different key requires an explicit rotation.

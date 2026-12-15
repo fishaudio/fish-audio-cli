@@ -177,8 +177,3 @@ jobs:
             --title "Fish Audio CLI $RELEASE_TAG" \
             --verify-tag \
             --generate-notes
-
-  distribute:
-    if: github.event_name == 'push' && !contains(github.ref_name, '-')
-    needs: publish
-    uses: ./.github/workflows/distribute.yml
