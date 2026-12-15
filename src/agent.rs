@@ -80,7 +80,7 @@ pub(crate) fn commands(mut root: Command) -> Command {
             "preview-background-sound" => cmd.after_help("Use --json to receive the temporary audio URL and expires_at. Keep the signed URL out of logs."),
             "create-disclosure-clip" => cmd.after_help("Upload MP3, WAV, OGG or M4A (up to 10 MB and 90 seconds). Set prompt.disclosure.mode to audio and prompt.disclosure.audio_asset_id to the returned ID."),
             "delete-disclosure-clip" => cmd.after_help("Agents referencing this clip will speak their disclosure text on subsequent calls."),
-            "update-draft-config" => cmd.after_help("Call mode defaults to pipeline. The realtime preview requires team access and supports English calls. Agent tests still use the pipeline."),
+            "update-draft-config" => cmd.after_help("Call mode defaults to pipeline. The realtime preview requires team access and supports English calls. Agent tests still use the pipeline.\n\nFor a custom LLM, llm.custom.response_timeout_ms accepts an integer from 1000 to 60000 milliseconds or null."),
             _ => cmd,
         };
         for p in &op.parameters {

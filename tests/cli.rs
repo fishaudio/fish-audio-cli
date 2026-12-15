@@ -931,4 +931,24 @@ fn offline_licenses_and_agent_contracts() {
     let schema = config["request_schema"].to_string();
     assert!(schema.contains("realtime") && schema.contains("pipeline"));
     assert!(config["response_schema"]["content"].get("503").is_none());
+    let session = invoke(&["api", "show", "POST", "/v1/agent/sessions", "--schema"]);
+    for (op, name) in [
+        (&config, "PublicAgentLLMCustomConfig"),
+        (&session, "AgentLLMCustomPayload"),
+    ] {
+        let field = &op["request_schema"]["components"]["schemas"][name]["properties"]["response_timeout_ms"];
+        assert_eq!(
+            field["anyOf"],
+            serde_json::json!([
+                {"type": "integer", "minimum": 1000, "maximum": 60000},
+                {"type": "null"}
+            ])
+        );
+    }
+    let response =
+        &config["response_schema"]["components"]["schemas"]["AgentLLMCustomConfigRedacted"];
+    assert_eq!(
+        response["properties"]["response_timeout_ms"]["anyOf"],
+        serde_json::json!([{"type": "integer"}, {"type": "null"}])
+    );
 }

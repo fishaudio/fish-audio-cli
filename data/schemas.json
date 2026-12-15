@@ -1017,6 +1017,17 @@
           "model": {
             "minLength": 1,
             "type": "string"
+          },
+          "response_timeout_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -1064,6 +1075,19 @@
             "maxLength": 256,
             "minLength": 1,
             "type": "string"
+          },
+          "response_timeout_ms": {
+            "anyOf": [
+              {
+                "maximum": 60000,
+                "minimum": 1000,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -8449,6 +8473,19 @@
             "maxLength": 256,
             "minLength": 1,
             "type": "string"
+          },
+          "response_timeout_ms": {
+            "anyOf": [
+              {
+                "maximum": 60000,
+                "minimum": 1000,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [

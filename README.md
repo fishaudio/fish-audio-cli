@@ -12,7 +12,7 @@ Run `fa licenses` offline to read the project license and dependency notices, in
 
 Choose one method to avoid duplicate copies of `fa` on your PATH. Use [Homebrew](#homebrew) on macOS or Linux, [APT](#apt) on Debian or Ubuntu, or the installer below.
 
-On Linux, check your architecture with `uname -m` and your glibc version with `getconf GNU_LIBC_VERSION`. The 0.1.2 binaries require glibc 2.34 or later on x86-64 (amd64) and 2.39 or later on ARM64 (aarch64).
+On Linux, check your architecture with `uname -m` and your glibc version with `getconf GNU_LIBC_VERSION`. The Linux binaries require glibc 2.34 or later on x86-64 (amd64) and 2.39 or later on ARM64 (aarch64).
 
 ### Install with a script
 
@@ -448,6 +448,8 @@ For recorded disclosures, run `fa agent create-disclosure-clip --file disclosure
 
 Call mode defaults to `pipeline`. For teams enabled for realtime preview, set `config.mode` to `realtime` for supported English calls. Tests and unsupported calls continue to use the pipeline.
 
+For a custom LLM, set `config.llm.custom.response_timeout_ms` in `agent.json` to an integer from 1000 to 60000 milliseconds or `null`. In a draft patch for `fa agent update-draft-config`, the path is `llm.custom.response_timeout_ms`.
+
 Use `fa agent --help` to discover commands for phone numbers, SIP, sessions, knowledge, integrations and testing. Each operation lists its path arguments, options and input fields. Use `--body FILE` or `--body -` for JSON. File uploads take a local path.
 
 ```sh
@@ -514,8 +516,8 @@ python3 scripts/check_catalog.py /tmp/fishaudio-openapi.json
 Set the package version in `Cargo.toml`, update `Cargo.lock` and merge the reviewed change into `main`. Once the regression workflow passes for that commit, push its version tag. For example, from the tested commit:
 
 ```sh
-git tag -a v0.1.2 -m "Fish Audio CLI 0.1.2"
-git push origin refs/tags/v0.1.2
+git tag -a v0.1.3 -m "Fish Audio CLI 0.1.3"
+git push origin refs/tags/v0.1.3
 ```
 
 The Release workflow verifies the main regression and security jobs for the exact commit, scans for secrets and known dependency vulnerabilities, then checks that the tag matches the package version and points to a commit on `main`. It builds and runs the packaged executable on each target, then publishes the archives, `SHA256SUMS`, installers and update metadata to GitHub Releases.
