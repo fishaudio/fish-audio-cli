@@ -28,21 +28,39 @@ Windows x64 (PowerShell 5.1 or later)
 
 ### Package managers
 
-Once the [Homebrew formula](https://github.com/fishaudio/homebrew-tap) is published, install on macOS or Linux with:
+Choose one installation method to avoid multiple copies of `fa` on your PATH.
+
+#### Homebrew
+
+On macOS or Linux, install from the [Fish Audio tap](https://github.com/fishaudio/homebrew-tap).
 
 ```sh
 brew install fishaudio/tap/fishaudio
+fa --version
 ```
 
-Once the [signed APT repository](https://github.com/fishaudio/apt) is published, add the source once on Debian or Ubuntu (amd64 or arm64):
+#### APT
+
+On Debian or Ubuntu, use the [signed Fish Audio repository](https://github.com/fishaudio/apt). Version 0.1.2 requires glibc 2.34 or later on amd64 and 2.39 or later on arm64. Check your system with `dpkg --print-architecture` and `getconf GNU_LIBC_VERSION`.
+
+Run this once with `curl` and `sudo` installed. It verifies the signing key and limits its use to this repository.
 
 ```sh
-sudo install -d -m 0755 /etc/apt/keyrings
-curl -fsSL https://fishaudio.github.io/apt/fishaudio.gpg -o fishaudio.gpg &&
-  sudo install -m 0644 fishaudio.gpg /etc/apt/keyrings/fishaudio.gpg &&
-  echo 'deb [signed-by=/etc/apt/keyrings/fishaudio.gpg] https://fishaudio.github.io/apt stable main' | sudo tee /etc/apt/sources.list.d/fishaudio.list &&
-  sudo apt update && sudo apt install fishaudio
+(
+  set -e
+  key=$(mktemp)
+  trap 'rm -f "$key"' EXIT
+  curl -fsSL https://fishaudio.github.io/apt/fishaudio.gpg -o "$key"
+  echo "0c9de7ed07d9f868b5c90f1e6a19a285fa9f34eee982ac5119380833259b8644  $key" | sha256sum -c -
+  sudo install -Dm644 "$key" /etc/apt/keyrings/fishaudio.gpg
+  echo 'deb [signed-by=/etc/apt/keyrings/fishaudio.gpg] https://fishaudio.github.io/apt stable main' | sudo tee /etc/apt/sources.list.d/fishaudio.list
+  sudo apt update
+  sudo apt install fishaudio
+  fa --version
+)
 ```
+
+#### Update or uninstall
 
 Upgrade with `brew upgrade fishaudio/tap/fishaudio` or `sudo apt update && sudo apt install --only-upgrade fishaudio`. Use `brew uninstall fishaudio/tap/fishaudio` or `sudo apt remove fishaudio` to uninstall. The CLI leaves package-managed binaries to the package manager.
 
