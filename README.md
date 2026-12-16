@@ -139,6 +139,27 @@ and whether a new version was created. For validation failures, check
 You can also [install the CLI skill](https://docs.fish.audio/cli/quickstart#save-your-first-mp3)
 to give a coding assistant these workflows.
 
+## Copy a Voice Agent to another team
+
+With the source team signed in, choose the live version or replace `--live` with
+`--draft`. Keep the file private. It contains prompts and resource IDs.
+
+```sh
+fa agent export "${AGENT_ID:?Set AGENT_ID first}" --live -o transfer.json
+```
+
+Set `FISH_API_KEY` to the **destination** team's key. Check the destination and
+[map dependencies](https://docs.fish.audio/cli/agents#copy-an-agent-to-another-team)
+before creating a draft.
+
+```sh
+fa agent import transfer.json --use-api-key --dry-run --json
+```
+
+A blocked plan exits with `1` and prints `blockers` on stdout. Run
+`fa agent import --help` for confirmation and recovery steps. Import never
+publishes the draft or moves a phone number.
+
 ## Explore commands
 
 These lookups work offline.

@@ -1,6 +1,7 @@
 mod phone;
 mod project;
 mod runs;
+mod transfer;
 mod versions;
 
 use crate::{Output, auth, failure};
@@ -76,7 +77,7 @@ const CALL_MODE: &str = "Calls default to pipeline. The realtime preview runs in
 pub(crate) fn commands(mut root: Command) -> Command {
     root=root.subcommand_required(true).arg_required_else_help(true)
         .arg(flag("use-api-key").global(true).help("Use FISH_API_KEY for the team's requests"))
-        .after_help("Examples:\n  fa agent phone search --country-code US --json\n  fa agent call start --help\n  fa agent call recording --help\n  fa agent list --json\n  fa agent get-live-config AGENT_ID --json\n  fa agent pull AGENT_ID --dir my-agent\n  fa agent diff --dir my-agent\n  fa agent push --dir my-agent\n  fa agent check AGENT_ID --use-api-key --json > check.json &&\n  jq -e .publish_body check.json > publish.json &&\n  fa agent publish AGENT_ID --body publish.json --use-api-key --summary --json\n  fa agent rollback AGENT_ID VERSION");
+        .after_help("Examples:\n  fa agent phone search --country-code US --json\n  fa agent call start --help\n  fa agent call recording --help\n  fa agent list --json\n  fa agent get-live-config AGENT_ID --json\n  fa agent export AGENT_ID --live -o transfer.json\n  fa agent import transfer.json --use-api-key --dry-run\n  fa agent pull AGENT_ID --dir my-agent\n  fa agent diff --dir my-agent\n  fa agent push --dir my-agent\n  fa agent check AGENT_ID --use-api-key --json > check.json &&\n  jq -e .publish_body check.json > publish.json &&\n  fa agent publish AGENT_ID --body publish.json --use-api-key --summary --json\n  fa agent rollback AGENT_ID VERSION");
     for op in operations() {
         let mut cmd = Command::new(op.command.clone()).about(op.summary.clone());
         cmd = match op.command.as_str() {
@@ -183,7 +184,7 @@ pub(crate) fn commands(mut root: Command) -> Command {
         };
         root = root.subcommand(cmd);
     }
-    root = phone::commands(root).subcommand(
+    root = phone::commands(transfer::commands(root)).subcommand(
         Command::new("get-live-config")
             .about("Read the configuration serving new sessions, even after a rollback")
             .arg(pos("agent_id"))
@@ -596,8 +597,10 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Output> {
             Some(o) if o.path == "/v1/agent/phone-calls" || o.path.ends_with("/end") => {
                 "agents:session|agents:write"
             }
-            None if matches!(name, "pull" | "diff" | "get-live-config")
-                || (name == "check" && value(m, "batch").is_some()) =>
+            None if matches!(
+                name,
+                "pull" | "diff" | "get-live-config" | "export" | "import"
+            ) || (name == "check" && value(m, "batch").is_some()) =>
             {
                 "agents:read"
             }
@@ -615,6 +618,9 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Output> {
     dispatch(&api, name, m, op)
 }
 fn dispatch(api: &Api, name: &str, m: &ArgMatches, op: Option<&Operation>) -> Result<Output> {
+    if matches!(name, "export" | "import") {
+        return transfer::execute(api, name, m);
+    }
     if matches!(name, "pull" | "push" | "diff") {
         return project::execute(api, name, m);
     }

@@ -173,7 +173,7 @@ enum Auth {
         #[arg(long)]
         read_only: bool,
     },
-    /// Inspect the team and permissions of FISH_API_KEY
+    /// Inspect key permissions, team and the Agent creation workspace when available
     KeyInfo {
         /// Inspect the signed-in device key
         #[arg(long, conflicts_with = "use_api_key")]
