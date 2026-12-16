@@ -666,7 +666,11 @@ fn run_fixture(args: &[&str], replies: &[(&str, &str, u16, Value)]) -> Result<Ou
                     .unwrap()
                     .unwrap();
                 assert_eq!(r.method().as_str(), *method);
-                assert_eq!(r.url(), format!("/v1/agent/agents{path}"));
+                if path.starts_with("/apikey/") || path.starts_with("/v1/") {
+                    assert_eq!(r.url(), *path);
+                } else {
+                    assert_eq!(r.url(), format!("/v1/agent/agents{path}"));
+                }
                 r.respond(
                     Reply::from_string(body.to_string())
                         .with_status_code(*status)
@@ -869,4 +873,160 @@ fn validation_errors_keep_every_field_without_echoing_inputs() {
         .unwrap();
     let v: Value = serde_json::from_str(&crate::format_failure(&plain, true).1).unwrap();
     assert!(v["error"].get("errors").is_none());
+}
+
+const DESTINATION: &str = "/apikey/self?include_agent_context=true";
+
+fn export_fixture(file: &str, config: Value) -> Result<()> {
+    run_fixture(
+        &["fa", "export", "demo", "--draft", "-o", file],
+        &[
+            ("GET", "/apikey/self", 200, json!({"team_id":"source"})),
+            (
+                "GET",
+                "/demo",
+                200,
+                json!({"agent_id":"demo","name":"Agent","workspace_id":"a"}),
+            ),
+            ("GET", "/demo/config", 200, config),
+            (
+                "GET",
+                "/v1/agent/tests?agent_id=demo&page_size=100",
+                200,
+                json!({"tests":[],"has_more":false}),
+            ),
+            (
+                "GET",
+                "/v1/agent/phone-numbers?agent_id=demo&page_size=100",
+                200,
+                json!({"phone_numbers":[],"has_more":false}),
+            ),
+        ],
+    )?;
+    Ok(())
+}
+fn destination() -> Value {
+    json!({"team_id":"team","agent_workspace_id":"b","team_name":"Destination","key_type":"scoped","effective_scopes":["agents:read","agents:write"]})
+}
+#[test]
+fn transfer_removes_credentials_and_refuses_incomplete_or_changed_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let f = dir.path().join("transfer.json");
+    let file = f.to_str().unwrap();
+    export_fixture(file,json!({
+        "agent_id":"demo","config_hash":"hash","updated_at":"then",
+        "tools":{"tool_ids":["src"],"integrations":[{"provider_key":"google","account_email":"private"}]},
+        "voice":{"voice_id":"private-voice"},
+        "knowledge_base":{"knowledge_source_ids":["k"],"knowledge_sources":[{"text":"private"}]},
+        "llm":{"custom":{"api_key":"private","base_url":"private"}},
+        "variables":{"defaults":{"token":"private"}},
+        "conversation":{"transfer_destinations":[{"auth_password":"private"}]},
+        "webhooks":{"post_call":[{"url":"private","has_secret":true,"secret":"private"}]}
+    })).unwrap();
+    let raw = fs::read_to_string(file).unwrap();
+    assert!(!raw.replace("private-voice", "").contains("private"));
+    let mut saved: Value = serde_json::from_str(&raw).unwrap();
+    let cfg = &saved["transfer"]["body"]["config"];
+    assert!(cfg.get("agent_id").is_none() && cfg["tools"].get("integrations").is_none());
+    assert_eq!(
+        saved["transfer"]["dependencies"].as_object().unwrap().len(),
+        8
+    );
+    let args = ["fa", "import", file, "--dry-run"];
+    let mut info = destination();
+    info["effective_scopes"] = json!(["agents:read"]);
+    let blocked = run_fixture(&args, &[("GET", DESTINATION, 200, info)]).unwrap();
+    assert_eq!(blocked.exit, 1);
+    assert_eq!(
+        blocked.data["dependencies"]["/webhooks/post_call"]["required_secrets"],
+        json!(["/0/secret"])
+    );
+    assert_eq!(blocked.data["blockers"].as_array().unwrap().len(), 9);
+    assert_eq!(blocked.data["manual"], json!(["/integrations/0"]));
+    assert!(run_fixture(&["fa", "export", "demo", "--draft", "-o", file], &[]).is_err());
+    saved["transfer"]["body"]["name"] = json!("Changed");
+    fs::write(file, saved.to_string()).unwrap();
+    assert!(run_fixture(&args, &[]).is_err());
+}
+#[test]
+fn transfer_requires_both_guards_and_recovers_after_a_lost_response() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("transfer.json");
+    let file = path.to_str().unwrap();
+    let config = json!({"agent_id":"demo","prompt":{"system_prompt":"Welcome"}});
+    export_fixture(file, config.clone()).unwrap();
+    let args = [
+        "fa",
+        "import",
+        file,
+        "--confirm-team",
+        "team",
+        "--confirm-workspace",
+        "b",
+    ];
+    assert!(run_fixture(&args[..5], &[]).is_err());
+    let info = ("GET", DESTINATION, 200, destination());
+    let mut changed = args;
+    changed[6] = "wrong";
+    assert_eq!(
+        run_fixture(&changed, std::slice::from_ref(&info))
+            .unwrap()
+            .exit,
+        1
+    );
+    let saved: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    use sha2::{Digest, Sha256};
+    let id = &format!(
+        "{:x}",
+        Sha256::digest(format!(
+            "agent-import-v1:team:{}",
+            saved["transfer"]["import_id"].as_str().unwrap()
+        ))
+    )[..32];
+    let route = format!("/{id}");
+    let missing = ("GET", route.as_str(), 404, json!({}));
+    let preview = run_fixture(
+        &["fa", "import", file, "--dry-run"],
+        &[info.clone(), missing.clone()],
+    )
+    .unwrap();
+    assert_eq!(preview.data["agent_id"], id);
+    assert!(
+        run_fixture(
+            &args,
+            &[info.clone(), missing, ("POST", "", 503, json!({}))]
+        )
+        .is_err()
+    );
+    let mut agent =
+        json!({"agent_id":id,"workspace_id":"b","name":"Agent","publication_state":"draft"});
+    let result = run_fixture(
+        &args,
+        &[
+            info.clone(),
+            ("GET", &route, 200, agent.clone()),
+            (
+                "GET",
+                &format!("/{id}/config"),
+                200,
+                json!({"agent_id":id,"prompt":config["prompt"]}),
+            ),
+            (
+                "GET",
+                &format!("/v1/agent/tests?agent_id={id}&page_size=100"),
+                200,
+                json!({"tests":[],"has_more":false}),
+            ),
+        ],
+    )
+    .unwrap();
+    assert_eq!(result.data["created"], false);
+    assert_eq!(result.data["verified"], true);
+    agent["publication_state"] = json!("published");
+    assert_eq!(
+        run_fixture(&args, &[info, ("GET", &route, 200, agent)])
+            .unwrap()
+            .exit,
+        1
+    );
 }

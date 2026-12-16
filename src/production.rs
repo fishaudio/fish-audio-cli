@@ -124,24 +124,33 @@ struct Balance {
     currency: String,
 }
 #[derive(Deserialize, serde::Serialize)]
-struct KeyInfo {
-    team_id: String,
+pub(crate) struct KeyInfo {
+    pub(crate) team_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) team_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) agent_workspace_id: Option<String>,
     #[serde(default)]
     name: Option<String>,
     key_type: String,
-    effective_scopes: Vec<String>,
+    pub(crate) effective_scopes: Vec<String>,
 }
 
-fn fetch_key_info(client: &Client, issuer: &str, key: &str) -> Result<KeyInfo> {
-    auth::checked(
-        client
-            .get(format!("{issuer}/apikey/self"))
-            .bearer_auth(key)
-            .send(),
-        "API key lookup",
-    )?
-    .json()
-    .context("Invalid API key response")
+pub(crate) fn fetch_key_info(
+    client: &Client,
+    issuer: &str,
+    key: &str,
+    agent_context: bool,
+) -> Result<KeyInfo> {
+    let mut req = client
+        .get(format!("{}/apikey/self", issuer.trim_end_matches('/')))
+        .bearer_auth(key);
+    if agent_context {
+        req = req.query(&[("include_agent_context", true)]);
+    }
+    auth::checked(req.send(), "API key lookup")?
+        .json()
+        .context("Invalid API key response")
 }
 
 pub(crate) fn key_info(device: bool) -> Result<Output> {
@@ -150,12 +159,20 @@ pub(crate) fn key_info(device: bool) -> Result<Output> {
     } else {
         api_key()?
     };
-    let key = fetch_key_info(&auth::http()?, auth::ISSUER, &bearer)?;
+    let key = fetch_key_info(&auth::http()?, auth::ISSUER, &bearer, true)?;
     Ok(Output::new(
         json!(&key),
         format!(
-            "Team: {}\nKey type: {}\nPermissions: {}",
+            "Team: {}{}{}\nKey type: {}\nPermissions: {}",
             key.team_id,
+            key.team_name
+                .as_deref()
+                .map(|s| format!(" ({})", crate::terminal::one_line(s)))
+                .unwrap_or_default(),
+            key.agent_workspace_id
+                .as_deref()
+                .map(|s| format!("\nAgent workspace: {}", crate::terminal::one_line(s)))
+                .unwrap_or_default(),
             key.key_type,
             key.effective_scopes.join(", ")
         ),
@@ -180,7 +197,7 @@ fn fetch_balance(client: &Client, issuer: &str, credential: &Credential) -> Resu
             }
             let team_id = match known_team {
                 Some(id) => id.clone(),
-                None => fetch_key_info(client, issuer, key)?.team_id,
+                None => fetch_key_info(client, issuer, key, false)?.team_id,
             };
             let wallet: Wallet = auth::checked(
                 client
