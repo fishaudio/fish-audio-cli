@@ -450,13 +450,11 @@ fn send(client: &Client, issuer: &str, token: &str, op: Operation) -> Result<Out
             "Inspect the dictionary or its versions before retrying.",
         )
     };
-    let response = response.map_err(|err| {
-        let Some(prev) = err.downcast_ref::<Failure>() else {
+    let response = response.map_err(|mut err| {
+        let Some(prev) = err.downcast_mut::<Failure>() else {
             return err;
         };
         let status = prev.3;
-        let request_id = prev.4.clone();
-        let upstream_code = prev.5.clone();
         let (code, base) = match status {
             Some(409) if op.method == Method::POST => (
                 "dictionary_conflict",
@@ -484,7 +482,8 @@ fn send(client: &Client, issuer: &str, token: &str, op: Operation) -> Result<Out
             message.push(' ');
             message.push_str(detail);
         }
-        crate::failure_with_meta(code, 1, message, status, request_id, upstream_code)
+        (prev.0, prev.1, prev.2) = (code, 1, message);
+        err
     })?;
     if op.method == Method::DELETE {
         if response.status() != reqwest::StatusCode::NO_CONTENT {

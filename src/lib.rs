@@ -225,6 +225,7 @@ struct Failure(
     Option<u16>,
     Option<String>,
     Option<String>,
+    Vec<auth::ValidationIssue>,
 );
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -233,7 +234,15 @@ impl fmt::Display for Failure {
 }
 impl std::error::Error for Failure {}
 fn failure(code: &'static str, exit: u8, message: &str) -> anyhow::Error {
-    anyhow!(Failure(code, exit, message.into(), None, None, None))
+    anyhow!(Failure(
+        code,
+        exit,
+        message.into(),
+        None,
+        None,
+        None,
+        Vec::new()
+    ))
 }
 
 pub(crate) fn failure_with_meta(
@@ -250,7 +259,8 @@ pub(crate) fn failure_with_meta(
         message,
         status,
         request_id,
-        upstream_code
+        upstream_code,
+        Vec::new()
     ))
 }
 
@@ -439,24 +449,41 @@ pub fn run() -> ExitCode {
             }
         }
         Err(error) => {
-            let (code, exit, status, request_id, upstream_code) = error
-                .downcast_ref::<Failure>()
-                .map(|e| (e.0, e.1, e.3, e.4.as_deref(), e.5.as_deref()))
-                .unwrap_or(("cli_error", 1, None, None, None));
-            if json_errors {
-                let mut err = json!({"code":code,"message":error.to_string(),"http_status":status,"retryable":exit==5});
-                if let Some(id) = request_id {
-                    err["request_id"] = json!(id);
-                }
-                if let Some(code) = upstream_code {
-                    err["upstream_code"] = json!(code);
-                }
-                eprintln!("{}", json!({"error": err}));
-            } else {
-                eprintln!("{error}");
-            }
+            let (exit, message) = format_failure(&error, json_errors);
+            eprintln!("{message}");
             ExitCode::from(exit)
         }
+    }
+}
+
+fn format_failure(error: &anyhow::Error, json_errors: bool) -> (u8, String) {
+    let failure = error.downcast_ref::<Failure>();
+    let exit = failure.map_or(1, |e| e.1);
+    let issues = failure.map_or(&[][..], |e| e.6.as_slice());
+    if json_errors {
+        let mut err = json!({
+            "code": failure.map_or("cli_error", |e| e.0),
+            "message": error.to_string(),
+            "http_status": failure.and_then(|e| e.3),
+            "retryable": exit == 5,
+        });
+        if let Some(id) = failure.and_then(|e| e.4.as_ref()) {
+            err["request_id"] = json!(id);
+        }
+        if let Some(code) = failure.and_then(|e| e.5.as_ref()) {
+            err["upstream_code"] = json!(code);
+        }
+        if !issues.is_empty() {
+            err["errors"] = json!(issues);
+        }
+        (exit, json!({"error":err}).to_string())
+    } else {
+        let mut message = error.to_string();
+        for issue in issues {
+            message.push_str("\n  - ");
+            message.push_str(&issue.to_string());
+        }
+        (exit, message)
     }
 }
 

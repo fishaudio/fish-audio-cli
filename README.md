@@ -130,6 +130,12 @@ Check the exit code before consuming JSON on stdout. Only a complete passing
 batch exits with `0`. Keep reports private. If interrupted, [resume the existing
 batch](https://docs.fish.audio/cli/ci#resume-a-batch) using the ID on stderr.
 
+To inspect what new sessions use, run `fa agent get-live-config "$AGENT_ID" --use-api-key --json`.
+When [publishing a tested draft](https://docs.fish.audio/cli/ci#publish-only-the-tested-draft),
+add `--summary --json` to return just the version number, live status, config hash
+and whether a new version was created. For validation failures, check
+`error.errors` on stderr for individual fields.
+
 You can also [install the CLI skill](https://docs.fish.audio/cli/quickstart#save-your-first-mp3)
 to give a coding assistant these workflows.
 
