@@ -1,6 +1,7 @@
 mod phone;
 mod project;
 mod runs;
+mod versions;
 
 use crate::{Output, auth, failure};
 use anyhow::{Context, Result, ensure};
@@ -70,17 +71,19 @@ fn pos(name: &str) -> Arg {
 fn input(message: &str) -> anyhow::Error {
     failure("invalid_input", 2, message)
 }
+const CALL_MODE: &str = "Calls default to pipeline. The realtime preview runs in every language and has been evaluated only in English. Agent tests still use the pipeline.";
+
 pub(crate) fn commands(mut root: Command) -> Command {
     root=root.subcommand_required(true).arg_required_else_help(true)
         .arg(flag("use-api-key").global(true).help("Use FISH_API_KEY for the team's requests"))
-        .after_help("Examples:\n  fa agent phone search --country-code US --json\n  fa agent call start --help\n  fa agent call recording --help\n  fa agent list --json\n  fa agent pull AGENT_ID --dir my-agent\n  fa agent diff --dir my-agent\n  fa agent push --dir my-agent\n  fa agent check AGENT_ID --use-api-key --json > check.json &&\n  jq -e .publish_body check.json > publish.json &&\n  fa agent publish AGENT_ID --body publish.json --use-api-key\n  fa agent rollback AGENT_ID VERSION");
+        .after_help("Examples:\n  fa agent phone search --country-code US --json\n  fa agent call start --help\n  fa agent call recording --help\n  fa agent list --json\n  fa agent get-live-config AGENT_ID --json\n  fa agent pull AGENT_ID --dir my-agent\n  fa agent diff --dir my-agent\n  fa agent push --dir my-agent\n  fa agent check AGENT_ID --use-api-key --json > check.json &&\n  jq -e .publish_body check.json > publish.json &&\n  fa agent publish AGENT_ID --body publish.json --use-api-key --summary --json\n  fa agent rollback AGENT_ID VERSION");
     for op in operations() {
         let mut cmd = Command::new(op.command.clone()).about(op.summary.clone());
         cmd = match op.command.as_str() {
             "preview-background-sound" => cmd.after_help("Use --json to receive the temporary audio URL and expires_at. Keep the signed URL out of logs."),
             "create-disclosure-clip" => cmd.after_help("Upload MP3, WAV, OGG or M4A (up to 10 MB and 90 seconds). Set prompt.disclosure.mode to audio and prompt.disclosure.audio_asset_id to the returned ID."),
             "delete-disclosure-clip" => cmd.after_help("Agents referencing this clip will speak their disclosure text on subsequent calls."),
-            "update-draft-config" => cmd.after_help("Call mode defaults to pipeline. The realtime preview requires team access and supports English calls. Agent tests still use the pipeline.\n\nFor a custom LLM, llm.custom.response_timeout_ms accepts an integer from 1000 to 60000 milliseconds or null."),
+            "update-draft-config" => cmd.after_help(format!("{CALL_MODE} Set mode to realtime to enable it.\n\nFor a custom LLM, llm.custom.response_timeout_ms accepts an integer from 1000 to 60000 milliseconds or null.")),
             _ => cmd,
         };
         for p in &op.parameters {
@@ -91,6 +94,11 @@ pub(crate) fn commands(mut root: Command) -> Command {
                     .long(p.name.replace('_', "-"))
                     .required(p.required)
             };
+            if op.command == "get-agent-version" && p.name == "version_number" {
+                cmd =
+                    cmd.arg(a.help("Version number or live for the version serving new sessions"));
+                continue;
+            }
             let mut hints = Vec::new();
             if p.name == "idempotency-key" {
                 hints.push("Use the same key and identical body to recover a call request within 24 hours.".into());
@@ -165,7 +173,8 @@ pub(crate) fn commands(mut root: Command) -> Command {
                 .about("Permanently delete an agent after confirming its current name")
                 .arg(arg("confirm-name").value_name("EXACT_NAME").help("Supply the exact agent name for non-interactive deletion"))
                 .after_help("In a terminal, enter the agent's full name when prompted. Press Ctrl-C to cancel."),
-            "create" => cmd.after_help("Example:\n  echo '{\"name\":\"Receptionist\"}' | fa agent create --body - --json"),
+            "publish" => cmd.arg(flag("summary").help("Limit --json to version_number, is_live, config_hash and created. Full JSON is the default.")),
+            "create" => cmd.after_help(format!("{CALL_MODE} Set config.mode to realtime to enable it.\n\nExample:\n  echo '{{\"name\":\"Receptionist\"}}' | fa agent create --body - --json")),
             "create-test" => cmd.after_help("Example JSON body:\n  {\"name\":\"Greeting\",\"agent_ids\":[\"AGENT_ID\"],\"conversation\":[{\"role\":\"user\",\"text\":\"Hello\"}],\"expectation\":\"Greets the caller.\"}"),
             "create-phone-call" => cmd.after_help("Example JSON body:\n  {\"agent_id\":\"AGENT_ID\",\"phone_number_id\":\"NUMBER_ID\",\"to_number\":\"+12025550123\"}\nUse a published agent, an owned number, and the recipient's E.164 number."),
             "search-available-phone-numbers" => cmd.after_help("Search inventory: fa agent search-available-phone-numbers --country-code US --area-code 415 --json\nInspect available_phone_numbers, then see fa agent purchase-or-import-phone-number --help for rental."),
@@ -174,7 +183,12 @@ pub(crate) fn commands(mut root: Command) -> Command {
         };
         root = root.subcommand(cmd);
     }
-    root = phone::commands(root);
+    root = phone::commands(root).subcommand(
+        Command::new("get-live-config")
+            .about("Read the configuration serving new sessions, even after a rollback")
+            .arg(pos("agent_id"))
+            .after_help("Fails if no version is live. For version metadata too, run fa agent get-agent-version AGENT_ID live --json."),
+    );
     for (name, help) in [
         (
             "pull",
@@ -368,7 +382,8 @@ fn render_agent_human(name: &str, data: &Value) -> Option<String> {
             let mut lines = Vec::new();
             for row in rows {
                 let ver = row
-                    .get("version")
+                    .get("version_number")
+                    .or_else(|| row.get("version"))
                     .and_then(Value::as_u64)
                     .map(|n| format!("v{n}"))
                     .unwrap_or_else(|| "-".into());
@@ -381,7 +396,7 @@ fn render_agent_human(name: &str, data: &Value) -> Option<String> {
                     .map(one_line)
                     .unwrap_or_default();
                 let hash = s_field(row, &["config_hash"])
-                    .map(|h| format!("  {}", one_line(&h[..h.len().min(12)])))
+                    .map(|h| format!("  {}", one_line(&h.chars().take(12).collect::<String>())))
                     .unwrap_or_default();
                 lines.push(
                     format!("{ver}{live}  {created}{hash}")
@@ -581,7 +596,7 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Output> {
             Some(o) if o.path == "/v1/agent/phone-calls" || o.path.ends_with("/end") => {
                 "agents:session|agents:write"
             }
-            None if matches!(name, "pull" | "diff")
+            None if matches!(name, "pull" | "diff" | "get-live-config")
                 || (name == "check" && value(m, "batch").is_some()) =>
             {
                 "agents:read"
@@ -605,6 +620,19 @@ fn dispatch(api: &Api, name: &str, m: &ArgMatches, op: Option<&Operation>) -> Re
     }
     if name == "check" {
         return runs::check(api, m);
+    }
+    if name == "get-live-config"
+        || (name == "get-agent-version" && required(m, "version_number") == "live")
+    {
+        let mut version = versions::live(api, required(m, "agent_id"))?;
+        return output_for(
+            name,
+            if name == "get-live-config" {
+                version["config"].take()
+            } else {
+                version
+            },
+        );
     }
     let op = op.context("Unknown Agent operation")?;
     if name == "delete" {
@@ -701,6 +729,9 @@ fn dispatch(api: &Api, name: &str, m: &ArgMatches, op: Option<&Operation>) -> Re
             json!({"path":dest,"bytes":bytes,"track":role}),
             human,
         ));
+    }
+    if name == "publish" {
+        return versions::publish_output(data, m.get_flag("summary"));
     }
     output_for(name, data)
 }

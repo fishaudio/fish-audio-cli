@@ -651,3 +651,222 @@ fn disclosure_files_and_private_preview_are_discoverable() {
     assert!(output.human.contains("2030-01-01"));
     assert_eq!(output.data["url"], "https://example.invalid/private");
 }
+
+fn run_fixture(args: &[&str], replies: &[(&str, &str, u16, Value)]) -> Result<Output> {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let api = local(&server);
+    let parsed = commands(Command::new("agent")).try_get_matches_from(args)?;
+    let (name, m) = phone::resolve(&parsed)?;
+    let op = operations().iter().find(|op| op.command == name);
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            for (method, path, status, body) in replies {
+                let r = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(r.method().as_str(), *method);
+                assert_eq!(r.url(), format!("/v1/agent/agents{path}"));
+                r.respond(
+                    Reply::from_string(body.to_string())
+                        .with_status_code(*status)
+                        .with_header(
+                            tiny_http::Header::from_bytes("x-request-id", "fixture-id").unwrap(),
+                        ),
+                )
+                .unwrap();
+            }
+        });
+        dispatch(&api, name, m, op)
+    })
+}
+
+const VERSIONS: &str = "/demo/versions?page_size=100";
+
+#[test]
+fn live_reads_follow_a_rollback_across_pages() {
+    let config = json!({"agent_id":"demo","mode":"pipeline"});
+    let live = json!({"is_live":true,"version_number":3,"config_hash":"abc"});
+    let mut detail = live.clone();
+    detail["config"] = config.clone();
+    let page = json!({"versions":[live],"has_more":false});
+    assert!(
+        render_agent_human("list-agent-versions", &page)
+            .unwrap()
+            .starts_with("v3 [live]")
+    );
+    let replies = [
+        (
+            "GET",
+            VERSIONS,
+            200,
+            json!({"versions":[{"version_number":9,"is_live":false}],"has_more":true,"next_cursor":"a+b"}),
+        ),
+        (
+            "GET",
+            "/demo/versions?page_size=100&cursor=a%2Bb",
+            200,
+            page,
+        ),
+        ("GET", "/demo/versions/3", 200, detail.clone()),
+    ];
+    assert_eq!(
+        run_fixture(&["agent", "get-live-config", "demo"], &replies)
+            .unwrap()
+            .data,
+        config
+    );
+    assert_eq!(
+        run_fixture(&["agent", "get-agent-version", "demo", "live"], &replies)
+            .unwrap()
+            .data,
+        detail
+    );
+    assert_eq!(
+        run_fixture(&["agent", "get-agent-version", "demo", "3"], &replies[2..])
+            .unwrap()
+            .data,
+        detail
+    );
+}
+
+#[test]
+fn live_reads_never_substitute_the_draft_or_a_stale_snapshot() {
+    let args = ["agent", "get-live-config", "demo"];
+    let empty = run_fixture(
+        &args,
+        &[(
+            "GET",
+            VERSIONS,
+            200,
+            json!({"versions":[],"has_more":false}),
+        )],
+    )
+    .err()
+    .unwrap();
+    assert_eq!(
+        empty.downcast_ref::<crate::Failure>().unwrap().0,
+        "agent_not_published"
+    );
+    for detail in [
+        json!({"version_number":2,"is_live":false,"config_hash":"abc","config":{}}),
+        json!({"version_number":2,"is_live":true,"config_hash":"other","config":{}}),
+        json!({"version_number":2,"is_live":true,"config_hash":"abc","config":{"agent_id":"other"}}),
+    ] {
+        let err = run_fixture(&args,&[
+            ("GET",VERSIONS,200,json!({"versions":[{"is_live":true,"version_number":2,"config_hash":"abc"}],"has_more":false})),
+            ("GET","/demo/versions/2",200,detail)
+        ]).err().unwrap();
+        assert_eq!(
+            err.downcast_ref::<crate::Failure>().unwrap().0,
+            "live_version_changed"
+        );
+    }
+    let page = json!({"versions":[],"has_more":true,"next_cursor":"stuck"});
+    assert!(
+        run_fixture(
+            &args,
+            &[
+                ("GET", VERSIONS, 200, page.clone()),
+                (
+                    "GET",
+                    "/demo/versions?page_size=100&cursor=stuck",
+                    200,
+                    page
+                )
+            ]
+        )
+        .is_err()
+    );
+    assert!(
+        run_fixture(
+            &args,
+            &[("GET", VERSIONS, 200, json!({"versions":[],"has_more":true}))]
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn publish_summary_is_opt_in_for_json_and_preserves_created() {
+    for created in [true, false] {
+        let short =
+            json!({"version_number":7,"is_live":true,"created":created,"config_hash":"abc"});
+        let mut full = short.clone();
+        full["config"] = json!({"prompt":"private"});
+        let replies = [("POST", "/demo/publish", 200, full.clone())];
+        let output = run_fixture(&["agent", "publish", "demo"], &replies).unwrap();
+        assert_eq!(output.data, full);
+        assert!(output.human.contains("v7 (live)") && !output.human.contains("private"));
+        assert_eq!(
+            run_fixture(&["agent", "publish", "demo", "--summary"], &replies)
+                .unwrap()
+                .data,
+            short
+        );
+    }
+    assert!(versions::publish_output(json!({}), true).is_err());
+}
+
+#[test]
+fn validation_errors_keep_every_field_without_echoing_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("body.json");
+    fs::write(&path, "{}").unwrap();
+    let args = ["agent", "create", "--body", path.to_str().unwrap()];
+    for count in [5, 20] {
+        let rows:Vec<_> = (0..count).map(|i|json!({
+            "field":format!("config.field{i}"), "in":"body","code":"unknown",
+            "message":"Unknown field\n\u{1b}sk-fish-example", "input":"private".repeat(128), "ctx":{"password":"hidden"}
+        })).collect();
+        let error = run_fixture(
+            &args,
+            &[(
+                "POST",
+                "",
+                422,
+                json!({"message":"Invalid fields","errors":rows}),
+            )],
+        )
+        .err()
+        .unwrap();
+        let (exit, raw) = crate::format_failure(&error, true);
+        let (_, human) = crate::format_failure(&error, false);
+        let parsed: Value = serde_json::from_str(&raw).unwrap();
+        let err = &parsed["error"];
+        assert_eq!(exit, 1);
+        assert_eq!(err["http_status"], 422);
+        assert_eq!(err["request_id"], "fixture-id");
+        assert_eq!(err["retryable"], false);
+        assert_eq!(err["errors"].as_array().unwrap().len(), count);
+        assert_eq!(human.matches("\n  - ").count(), count);
+        for i in 0..count {
+            assert_eq!(err["errors"][i]["field"], format!("config.field{i}"));
+            assert!(human.contains(&format!("config.field{i}:")));
+        }
+        for output in [human, raw] {
+            assert!(output.contains("[redacted]"));
+            for banned in ["sk-fish-example", "private", "hidden", "\u{1b}"] {
+                assert!(!output.contains(banned));
+            }
+        }
+    }
+    let detail = vec![
+        json!({"loc":["body","tools",2],"msg":"Required","type":"missing","input":"private"});
+        6
+    ];
+    let legacy = run_fixture(&args, &[("POST", "", 422, json!({"detail":detail}))])
+        .err()
+        .unwrap();
+    let v: Value = serde_json::from_str(&crate::format_failure(&legacy, true).1).unwrap();
+    assert_eq!(v["error"]["errors"].as_array().unwrap().len(), 6);
+    assert_eq!(
+        v["error"]["errors"][0],
+        json!({"field":"body.tools.2","code":"missing","message":"Required"})
+    );
+    let plain = run_fixture(&args, &[("POST", "", 422, json!({"message":"Bad value"}))])
+        .err()
+        .unwrap();
+    let v: Value = serde_json::from_str(&crate::format_failure(&plain, true).1).unwrap();
+    assert!(v["error"].get("errors").is_none());
+}

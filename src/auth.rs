@@ -185,7 +185,7 @@ pub(crate) fn extract_body_detail(bytes: &[u8]) -> Option<String> {
     }
     let text = std::str::from_utf8(bytes).ok()?.trim();
     if text.is_empty()
-        || text.starts_with('<')
+        || text.starts_with(['{', '[', '<'])
         || text.to_ascii_lowercase().starts_with("<!doctype")
     {
         return None;
@@ -220,45 +220,82 @@ fn extract_json_detail(value: &Value) -> Option<String> {
         if let Some(msg) = detail.as_str().filter(|s| !s.trim().is_empty()) {
             return Some(msg.to_owned());
         }
-        if let Some(items) = detail.as_array() {
-            let mut parts = Vec::new();
-            for item in items.iter().take(4) {
-                let msg = item
-                    .get("msg")
-                    .or_else(|| item.get("message"))
-                    .and_then(Value::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty());
-                let loc = item.get("loc").and_then(Value::as_array).map(|locs| {
-                    locs.iter()
-                        .filter_map(|p| {
-                            p.as_str()
-                                .map(str::to_owned)
-                                .or_else(|| p.as_u64().map(|n| n.to_string()))
-                        })
-                        .collect::<Vec<_>>()
-                        .join(".")
-                });
-                match (loc.filter(|l| !l.is_empty()), msg) {
-                    (Some(loc), Some(msg)) => parts.push(format!("{loc}: {msg}")),
-                    (None, Some(msg)) => parts.push(msg.to_owned()),
-                    _ => {}
-                }
-            }
-            if !parts.is_empty() {
-                if items.len() > 4 {
-                    parts.push(format!("(+{} more)", items.len() - 4));
-                }
-                return Some(parts.join("; "));
-            }
+        if detail.is_array() {
+            return validation_issues(value).first().map(ToString::to_string);
         }
     }
     None
 }
 
+#[derive(Debug, Serialize)]
+pub(crate) struct ValidationIssue {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    field: Option<String>,
+    #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
+    location: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<String>,
+    message: String,
+}
+
+impl std::fmt::Display for ValidationIssue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(field) = &self.field {
+            write!(f, "{field}: ")?;
+        }
+        f.write_str(&self.message)
+    }
+}
+
+// Only emit diagnostic fields. Validation frameworks can echo the entire input in other keys.
+fn validation_issues(body: &Value) -> Vec<ValidationIssue> {
+    let rows = body["errors"]
+        .as_array()
+        .filter(|rows| !rows.is_empty())
+        .or_else(|| body["detail"].as_array());
+    rows.into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let text = |key: &str| {
+                item.get(key)?
+                    .as_str()
+                    .map(sanitize_diagnostic)
+                    .filter(|s| !s.is_empty())
+            };
+            let field = text("field").or_else(|| {
+                let path = item["loc"]
+                    .as_array()?
+                    .iter()
+                    .filter_map(|p| {
+                        p.as_str()
+                            .map(str::to_owned)
+                            .or_else(|| p.as_u64().map(|n| n.to_string()))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(".");
+                (!path.is_empty()).then(|| sanitize_diagnostic(&path))
+            });
+            Some(ValidationIssue {
+                field,
+                location: text("in"),
+                code: text("code").or_else(|| text("type")),
+                message: text("message").or_else(|| text("msg"))?,
+            })
+        })
+        .collect()
+}
+
 fn read_error_bytes(res: Response) -> Vec<u8> {
     let mut buf = Vec::new();
-    let _ = res.take(16 * 1024).read_to_end(&mut buf);
+    let limit = if matches!(res.status().as_u16(), 400 | 422) {
+        64 * 1024
+    } else {
+        16 * 1024
+    };
+    let _ = res.take(limit + 1).read_to_end(&mut buf);
+    if buf.len() as u64 > limit {
+        buf.clear();
+    }
     buf
 }
 
@@ -343,14 +380,22 @@ fn check_status(res: Response, step: &str) -> Result<Response> {
     if let Some(id) = &meta.request_id {
         append_sentence(&mut message, &format!("Request ID {id}"));
     }
-    Err(failure_with_meta(
+    let issues = if matches!(status.as_u16(), 400 | 422) {
+        serde_json::from_slice::<Value>(&body)
+            .map(|v| validation_issues(&v))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    Err(anyhow!(super::Failure(
         code,
         exit,
         message,
         Some(status.as_u16()),
         meta.request_id,
         meta.upstream_code,
-    ))
+        issues
+    )))
 }
 fn request_grant(
     client: &Client,
