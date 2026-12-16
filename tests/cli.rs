@@ -923,7 +923,7 @@ fn offline_licenses_and_agent_contracts() {
         include_str!("../THIRD_PARTY_NOTICES.txt")
     );
     let catalog = invoke(&["api", "list"]);
-    assert_eq!(catalog.as_array().unwrap().len(), 122);
+    assert_eq!(catalog.as_array().unwrap().len(), 141);
     let config = invoke(&[
         "api",
         "show",

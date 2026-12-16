@@ -1,0 +1,121 @@
+use super::*;
+use crate::terminal::one_line;
+
+pub(super) const CAMPAIGN: &[(&str, &str)] = &[
+    ("list", "list-campaigns"),
+    ("create", "create-campaign"),
+    ("get", "get-campaign"),
+    ("update", "update-campaign"),
+    ("delete", "delete-campaign"),
+    ("start", "start-campaign"),
+    ("pause", "pause-campaign"),
+    ("resume", "resume-campaign"),
+    ("stop", "stop-campaign"),
+    ("contacts", "list-campaign-contacts"),
+    ("add-contacts", "add-campaign-contacts"),
+    ("clear-contacts", "clear-campaign-contacts"),
+    ("contact", "get-campaign-contact"),
+    ("remove-contact", "remove-campaign-contact"),
+    ("export", "export-campaign"),
+];
+pub(super) const DO_NOT_CALL: &[(&str, &str)] = &[
+    ("list", "list-do-not-call-numbers"),
+    ("add", "add-do-not-call-numbers"),
+    ("remove", "remove-do-not-call-numbers"),
+    ("remove-entry", "remove-do-not-call-entry"),
+];
+
+// Apply the same safeguards to the full operation name and its short form.
+pub(super) fn configure(cmd: Command, name: &str) -> Command {
+    let cmd = match name {
+        "add-campaign-contacts" | "add-do-not-call-numbers" | "remove-do-not-call-numbers" =>
+            cmd.after_help("Use --json to capture rejected or invalid rows. These cause exit 1 even when other rows succeeded. Check the result before retrying."),
+        _ => cmd,
+    };
+    let risk = match name {
+        "start-campaign" | "resume-campaign" => "Confirm scheduling or placing billable calls. Check the returned status and pause_reason.",
+        "add-campaign-contacts" => "Confirm adding contacts. An active campaign can dial them immediately.",
+        "stop-campaign" => "Permanently stop this campaign. Calls in progress finish.",
+        "delete-campaign" => "Delete this campaign and its contacts. Call sessions remain.",
+        "clear-campaign-contacts" => "Remove every contact from this draft.",
+        "remove-campaign-contact" => "Remove this contact after any ongoing call finishes.",
+        "remove-do-not-call-numbers" | "remove-do-not-call-entry" => "Allow the workspace to call the removed numbers again.",
+        "export-campaign" => return cmd.arg(arg("output").short('o').required(true).value_name("FILE")
+            .help("Save the CSV to a new file. Keep phone numbers and call analysis private.")),
+        "create-campaign" => return cmd.after_help("Creates a draft without dialing. Use a unique --idempotency-key and reuse it with the same body on retry within 24 hours."),
+        _ => return cmd,
+    };
+    cmd.arg(flag("yes").required(true).help(risk))
+}
+
+pub(super) fn export(api: &Api, req: RequestBuilder, dest: &Path) -> Result<Output> {
+    if dest.try_exists()? {
+        return Err(input("CSV output already exists. Choose a new filename."));
+    }
+    let dir = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    let mut response = api.send("GET", req.header("Accept", "text/csv"))?;
+    let csv = response
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(';').next())
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/csv"));
+    ensure!(csv, "Expected a CSV response from the campaign export.");
+    let bytes = io::copy(&mut response, file.as_file_mut())?;
+    ensure!(bytes > 0, "Campaign export returned an empty CSV.");
+    file.persist_noclobber(dest)?;
+    Ok(Output::new(
+        json!({"path":dest,"bytes":bytes}),
+        format!(
+            "Saved {} ({bytes} bytes)",
+            one_line(&dest.to_string_lossy())
+        ),
+    ))
+}
+
+pub(super) fn result(name: &str, data: Value) -> Result<Output> {
+    if data.is_null() {
+        let message = match name {
+            "delete-campaign" => "Campaign deleted.",
+            "remove-campaign-contact" => "Contact removal accepted.",
+            "clear-campaign-contacts" => "Draft contacts cleared.",
+            "remove-do-not-call-entry" => "Do-not-call entry removed.",
+            _ => return output_for(name, data),
+        };
+        return Ok(Output::new(data, message.into()));
+    }
+    if name == "resume-campaign" && data["status"] == "paused" {
+        let reason = one_line(
+            data["pause_reason"]
+                .as_str()
+                .unwrap_or("check the campaign details"),
+        );
+        let mut out = Output::new(data, format!("Campaign remains paused: {reason}"));
+        out.exit = 1;
+        return Ok(out);
+    }
+    // The service can accept only part of a batch with HTTP 200.
+    let (count, errors) = match name {
+        "add-campaign-contacts" => ("added", "rejected"),
+        "add-do-not-call-numbers" => ("added", "invalid"),
+        "remove-do-not-call-numbers" => ("removed", "invalid"),
+        _ => return output_for(name, data),
+    };
+    let n = data[count].as_u64().context("Missing batch result count")?;
+    let bad = data[errors]
+        .as_array()
+        .context("Missing batch result details")?
+        .len();
+    let mut output = Output::new(data, format!("{count}: {n}, {errors}: {bad}"));
+    if bad != 0 {
+        output.exit = 1;
+        output.human.push_str(
+            ". Accepted changes have already been applied. Check the list before retrying.",
+        );
+    }
+    Ok(output)
+}

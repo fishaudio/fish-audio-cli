@@ -40,7 +40,7 @@ fn route(method: &str, path: &str, op: &Value) -> Result<Route> {
             _ => (team, "agents:write"),
         };
         let command = crate::agent::catalog_command(name);
-        (command, access, scope, get)
+        (command, access, scope, get && name != "export-campaign")
     } else if path.starts_with("/v1/pronunciation-dictionaries") {
         let version = path.contains("/versions");
         let action = match method {

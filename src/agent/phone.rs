@@ -1,3 +1,4 @@
+use super::campaign::{CAMPAIGN, DO_NOT_CALL};
 use super::*;
 use rand::RngCore;
 
@@ -19,7 +20,12 @@ const CALL: &[(&str, &str)] = &[
 ];
 
 pub(crate) fn catalog_command(name: &str) -> String {
-    for (group, actions) in [("phone", PHONE), ("call", CALL)] {
+    for (group, actions) in [
+        ("phone", PHONE),
+        ("call", CALL),
+        ("campaign", CAMPAIGN),
+        ("do-not-call", DO_NOT_CALL),
+    ] {
         if let Some((short, _)) = actions.iter().find(|(_, canonical)| *canonical == name) {
             return format!("fa agent {group} {short}");
         }
@@ -40,6 +46,16 @@ fn e164(s: &str) -> std::result::Result<String, String> {
 }
 pub(super) fn commands(mut root: Command) -> Command {
     for (group, about, actions) in [
+        (
+            "campaign",
+            "Manage outbound campaigns and contacts. Inspect sessions with fa agent call list --campaign-id ID",
+            CAMPAIGN,
+        ),
+        (
+            "do-not-call",
+            "Manage the workspace list of numbers excluded from outbound calls",
+            DO_NOT_CALL,
+        ),
         (
             "phone",
             "Find, rent, import and manage phone numbers",
@@ -117,6 +133,8 @@ pub(super) fn resolve(args: &ArgMatches) -> Result<(&str, &ArgMatches)> {
     let entries = match group {
         "phone" => PHONE,
         "call" => CALL,
+        "campaign" => CAMPAIGN,
+        "do-not-call" => DO_NOT_CALL,
         _ => return Ok((group, m)),
     };
     let (short, m) = m.subcommand().expect("required phone action");
@@ -125,7 +143,7 @@ pub(super) fn resolve(args: &ArgMatches) -> Result<(&str, &ArgMatches)> {
             m,
             &format!("Start recurring rental for {}?", required(m, "number")),
         )?,
-        "start" => confirm(
+        "start" if group == "call" => confirm(
             m,
             &format!("Place a billable call to {}?", required(m, "to")),
         )?,

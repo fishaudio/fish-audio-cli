@@ -88,7 +88,19 @@ fn every_named_operation_sends_its_declared_arguments() {
                 } else {
                     assert!(bytes.is_empty());
                 }
-                request.respond(Reply::from_string("{}")).unwrap();
+                let reply = match op.command.as_str() {
+                    "export-campaign" => Reply::from_string("number,status\n").with_header(
+                        tiny_http::Header::from_bytes("Content-Type", "text/csv; charset=utf-8")
+                            .unwrap(),
+                    ),
+                    "add-campaign-contacts" => Reply::from_string(r#"{"added":1,"rejected":[]}"#),
+                    "add-do-not-call-numbers" => Reply::from_string(r#"{"added":1,"invalid":[]}"#),
+                    "remove-do-not-call-numbers" => {
+                        Reply::from_string(r#"{"removed":1,"invalid":[]}"#)
+                    }
+                    _ => Reply::from_string("{}"),
+                };
+                request.respond(reply).unwrap();
             }
         });
         for op in operations() {
@@ -96,6 +108,26 @@ fn every_named_operation_sends_its_declared_arguments() {
             let mut args = vec!["agent".to_owned(), op.command.clone()];
             if op.command == "delete" {
                 args.extend(["--confirm-name".into(), "客服 测试".into()]);
+            }
+            if op.command == "export-campaign" {
+                args.extend([
+                    "--output".into(),
+                    temp.path().join("export.csv").to_str().unwrap().to_owned(),
+                ]);
+            }
+            if matches!(
+                op.command.as_str(),
+                "start-campaign"
+                    | "resume-campaign"
+                    | "stop-campaign"
+                    | "delete-campaign"
+                    | "add-campaign-contacts"
+                    | "clear-campaign-contacts"
+                    | "remove-campaign-contact"
+                    | "remove-do-not-call-numbers"
+                    | "remove-do-not-call-entry"
+            ) {
+                args.push("--yes".into());
             }
             for p in &op.parameters {
                 if p.location != "path" {
@@ -118,13 +150,38 @@ fn every_named_operation_sends_its_declared_arguments() {
                     ]);
                 }
             }
-            let parsed = root.clone().try_get_matches_from(args).unwrap();
+            let parsed = root.clone().try_get_matches_from(&args).unwrap();
             let (name, m) = parsed.subcommand().unwrap();
             dispatch(&api, name, m, Some(op)).unwrap();
+            let short = phone::catalog_command(name);
+            if short.starts_with("fa agent campaign ") || short.starts_with("fa agent do-not-call ")
+            {
+                let mut alias = short.split_whitespace().skip(1).collect::<Vec<_>>();
+                alias.extend(args.iter().skip(2).map(String::as_str));
+                let alias_parsed = root.clone().try_get_matches_from(&alias).unwrap();
+                assert_eq!(phone::resolve(&alias_parsed).unwrap().0, name);
+                if args.iter().any(|a| a == "--yes") {
+                    for full in [alias, args.iter().map(String::as_str).collect()] {
+                        let error = root
+                            .clone()
+                            .try_get_matches_from(full.into_iter().filter(|s| *s != "--yes"))
+                            .unwrap_err();
+                        assert_eq!(
+                            error.kind(),
+                            clap::error::ErrorKind::MissingRequiredArgument
+                        );
+                        assert!(error.to_string().contains("--yes"));
+                    }
+                }
+            }
         }
         reader.join().unwrap();
     });
-    assert_eq!(seen.len(), 95);
+    assert_eq!(seen.len(), 114);
+    assert_eq!(
+        fs::read_to_string(temp.path().join("export.csv")).unwrap(),
+        "number,status\n"
+    );
 }
 
 #[test]
@@ -1029,4 +1086,100 @@ fn transfer_requires_both_guards_and_recovers_after_a_lost_response() {
             .exit,
         1
     );
+}
+
+#[test]
+fn campaign_batches_keep_diagnostics_and_fail_on_partial_success() {
+    for (name, data) in [
+        (
+            "add-campaign-contacts",
+            json!({"added":2,"rejected":[{"index":2,"reason":"duplicate"}]}),
+        ),
+        (
+            "add-do-not-call-numbers",
+            json!({"added":1,"invalid":["private"]}),
+        ),
+        (
+            "remove-do-not-call-numbers",
+            json!({"removed":1,"invalid":["private"]}),
+        ),
+    ] {
+        let out = campaign::result(name, data.clone()).unwrap();
+        assert_eq!(out.exit, 1);
+        assert_eq!(out.data, data);
+        assert!(!out.human.contains("private"));
+        assert!(campaign::result(name, json!({})).is_err());
+    }
+}
+
+#[test]
+fn campaign_export_refuses_clobber_and_unexpected_responses() {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let api = local(&server);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("report.csv");
+    let download = || {
+        campaign::export(
+            &api,
+            api.request("GET", &["campaigns", "id", "export"]).unwrap(),
+            &path,
+        )
+    };
+    fs::write(&path, "existing").unwrap();
+    assert!(download().is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "existing");
+    assert!(server.try_recv().unwrap().is_none());
+    fs::remove_file(&path).unwrap();
+    for (content, mime) in [("{}", "application/json"), ("", "text/csv")] {
+        thread::scope(|s| {
+            s.spawn(|| {
+                server
+                    .recv_timeout(Duration::from_secs(3))
+                    .unwrap()
+                    .unwrap()
+                    .respond(
+                        Reply::from_string(content).with_header(
+                            tiny_http::Header::from_bytes("Content-Type", mime).unwrap(),
+                        ),
+                    )
+                    .unwrap();
+            });
+            assert!(download().is_err());
+            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+        });
+    }
+}
+
+#[test]
+fn campaign_filter_works_on_both_session_commands() {
+    for mut args in [
+        vec!["agent", "call", "list"],
+        vec!["agent", "list-agent-sessions"],
+    ] {
+        args.extend(["--campaign-id", "demo", "--page-size", "1"]);
+        let out = run_fixture(
+            &args,
+            &[(
+                "GET",
+                "/v1/agent/sessions?campaign_id=demo&page_size=1",
+                200,
+                json!({"sessions":[]}),
+            )],
+        )
+        .unwrap();
+        assert_eq!(out.data["sessions"], json!([]));
+    }
+}
+
+#[test]
+fn campaign_resume_reports_a_persistent_pause_even_on_http_success() {
+    let data = json!({"status":"paused","pause_reason":"fixture"});
+    let out = run_fixture(
+        &["agent", "campaign", "resume", "demo", "--yes"],
+        &[("POST", "/v1/agent/campaigns/demo/resume", 200, data.clone())],
+    )
+    .unwrap();
+    assert_eq!(out.exit, 1);
+    assert_eq!(out.data, data);
+    assert!(out.human.contains("fixture"));
 }
