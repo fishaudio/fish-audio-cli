@@ -160,6 +160,20 @@ A blocked plan exits with `1` and prints `blockers` on stdout. Run
 `fa agent import --help` for confirmation and recovery steps. Import never
 publishes the draft or moves a phone number.
 
+## Inspect outbound campaigns
+
+```sh
+fa agent campaign list --json
+fa agent campaign contacts CAMPAIGN_ID --page-size 10 --json
+fa agent call list --campaign-id CAMPAIGN_ID --json
+fa agent do-not-call list --help
+```
+
+Replace `CAMPAIGN_ID` with an `id` from the first command. Creating a campaign
+saves a draft. Starting or resuming it can place billable calls and requires
+`--yes`. Review the [campaign safeguards](https://docs.fish.audio/cli/agents#outbound-campaigns)
+before adding contacts or changing the do-not-call list.
+
 ## Explore commands
 
 These lookups work offline.

@@ -2748,6 +2748,23 @@
         "description": "Exact-match carrier call id (Twilio's CallSid on inbound calls through a Twilio number), the call_sid the conversation_init request carries, for finding the session behind that request."
       },
       {
+        "name": "campaign_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "The calls one outbound campaign placed."
+      },
+      {
         "name": "created_after",
         "in": "query",
         "required": false,
@@ -5034,5 +5051,782 @@
       "403",
       "503"
     ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/do-not-call",
+    "summary": "List Do-Not-Call Numbers",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "The workspace whose list to use. Required when your team has more than one workspace."
+      },
+      {
+        "name": "phone_number",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "A whole number in E.164 or its first digits, e.g. +1415. Returns the entries whose number starts with it."
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "`next_cursor` of the page before."
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404"
+    ],
+    "command": "list-do-not-call-numbers"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/do-not-call",
+    "summary": "Add Do-Not-Call Numbers",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "The workspace whose list to use. Required when your team has more than one workspace."
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "422"
+    ],
+    "command": "add-do-not-call-numbers",
+    "body_required": true,
+    "body_fields": [
+      "phone_numbers"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/do-not-call/remove",
+    "summary": "Remove Do-Not-Call Numbers",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "The workspace whose list to use. Required when your team has more than one workspace."
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404",
+      "422"
+    ],
+    "command": "remove-do-not-call-numbers",
+    "body_required": true,
+    "body_fields": [
+      "phone_numbers"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/do-not-call/{entry_id}",
+    "summary": "Remove Do-Not-Call Entry",
+    "parameters": [
+      {
+        "name": "entry_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "workspace_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "The workspace whose list to use. Required when your team has more than one workspace."
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "400",
+      "401",
+      "403",
+      "404"
+    ],
+    "command": "remove-do-not-call-entry"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/campaigns",
+    "summary": "List Campaigns",
+    "parameters": [
+      {
+        "name": "workspace_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Only the campaigns of this workspace."
+      },
+      {
+        "name": "agent_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Only the campaigns of this agent."
+      },
+      {
+        "name": "phone_number_id",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Only the campaigns calling from this number."
+      },
+      {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Only campaigns in these statuses, comma separated."
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "`next_cursor` of the page before."
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403"
+    ],
+    "command": "list-campaigns"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/campaigns",
+    "summary": "Create Campaign",
+    "parameters": [
+      {
+        "name": "idempotency-key",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "Retry-safe replay key: the same key with the same body returns the campaign already created (24h window)."
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "201",
+      "401",
+      "403",
+      "404",
+      "422"
+    ],
+    "command": "create-campaign",
+    "body_required": true,
+    "body_fields": [
+      "name",
+      "agent_id",
+      "phone_number_ids",
+      "start_at",
+      "end_at",
+      "calling_hours",
+      "retries",
+      "max_concurrency",
+      "voicemail_message_on",
+      "default_dynamic_variables"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/campaigns/{campaign_id}",
+    "summary": "Get Campaign",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404"
+    ],
+    "command": "get-campaign"
+  },
+  {
+    "method": "PATCH",
+    "path": "/v1/agent/campaigns/{campaign_id}",
+    "summary": "Update Campaign",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422"
+    ],
+    "command": "update-campaign",
+    "body_required": true,
+    "body_fields": [
+      "name",
+      "agent_id",
+      "phone_number_ids",
+      "start_at",
+      "end_at",
+      "calling_hours",
+      "retries",
+      "max_concurrency",
+      "voicemail_message_on",
+      "default_dynamic_variables"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/campaigns/{campaign_id}",
+    "summary": "Delete Campaign",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "409"
+    ],
+    "command": "delete-campaign"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/campaigns/{campaign_id}/start",
+    "summary": "Start Campaign",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409"
+    ],
+    "command": "start-campaign"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/campaigns/{campaign_id}/stop",
+    "summary": "Stop Campaign",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409"
+    ],
+    "command": "stop-campaign"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/campaigns/{campaign_id}/pause",
+    "summary": "Pause Campaign",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409"
+    ],
+    "command": "pause-campaign"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/campaigns/{campaign_id}/resume",
+    "summary": "Resume Campaign",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409"
+    ],
+    "command": "resume-campaign"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/campaigns/{campaign_id}/contacts",
+    "summary": "List Contacts",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "enum": [
+                "pending",
+                "in_progress",
+                "reached",
+                "not_reached",
+                "do_not_call",
+                "invalid",
+                "removed",
+                "canceled"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "to_number",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "A whole number in E.164 or its first digits."
+      },
+      {
+        "name": "page_size",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "default": 30,
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "`next_cursor` of the page before."
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "400",
+      "401",
+      "403",
+      "404"
+    ],
+    "command": "list-campaign-contacts"
+  },
+  {
+    "method": "POST",
+    "path": "/v1/agent/campaigns/{campaign_id}/contacts",
+    "summary": "Add Contacts",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [
+      "application/json"
+    ],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422"
+    ],
+    "command": "add-campaign-contacts",
+    "body_required": true,
+    "body_fields": [
+      "contacts"
+    ]
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/campaigns/{campaign_id}/contacts",
+    "summary": "Clear Contacts",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "409"
+    ],
+    "command": "clear-campaign-contacts"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/campaigns/{campaign_id}/contacts/{contact_id}",
+    "summary": "Get Contact",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "contact_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404"
+    ],
+    "command": "get-campaign-contact"
+  },
+  {
+    "method": "DELETE",
+    "path": "/v1/agent/campaigns/{campaign_id}/contacts/{contact_id}",
+    "summary": "Remove Contact",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      },
+      {
+        "name": "contact_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "204",
+      "401",
+      "403",
+      "404",
+      "409"
+    ],
+    "command": "remove-campaign-contact"
+  },
+  {
+    "method": "GET",
+    "path": "/v1/agent/campaigns/{campaign_id}/export",
+    "summary": "Export Campaign",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404"
+    ],
+    "command": "export-campaign"
   }
 ]

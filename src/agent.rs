@@ -1,3 +1,4 @@
+mod campaign;
 mod phone;
 mod project;
 mod runs;
@@ -77,7 +78,7 @@ const CALL_MODE: &str = "Calls default to pipeline. The realtime preview runs in
 pub(crate) fn commands(mut root: Command) -> Command {
     root=root.subcommand_required(true).arg_required_else_help(true)
         .arg(flag("use-api-key").global(true).help("Use FISH_API_KEY for the team's requests"))
-        .after_help("Examples:\n  fa agent phone search --country-code US --json\n  fa agent call start --help\n  fa agent call recording --help\n  fa agent list --json\n  fa agent get-live-config AGENT_ID --json\n  fa agent export AGENT_ID --live -o transfer.json\n  fa agent import transfer.json --use-api-key --dry-run\n  fa agent pull AGENT_ID --dir my-agent\n  fa agent diff --dir my-agent\n  fa agent push --dir my-agent\n  fa agent check AGENT_ID --use-api-key --json > check.json &&\n  jq -e .publish_body check.json > publish.json &&\n  fa agent publish AGENT_ID --body publish.json --use-api-key --summary --json\n  fa agent rollback AGENT_ID VERSION");
+        .after_help("Examples:\n  fa agent phone search --country-code US --json\n  fa agent call start --help\n  fa agent call recording --help\n  fa agent campaign list --json\n  fa agent call list --campaign-id CAMPAIGN_ID --json\n  fa agent do-not-call list --help\n  fa agent list --json\n  fa agent get-live-config AGENT_ID --json\n  fa agent export AGENT_ID --live -o transfer.json\n  fa agent import transfer.json --use-api-key --dry-run\n  fa agent pull AGENT_ID --dir my-agent\n  fa agent diff --dir my-agent\n  fa agent push --dir my-agent\n  fa agent check AGENT_ID --use-api-key --json > check.json &&\n  jq -e .publish_body check.json > publish.json &&\n  fa agent publish AGENT_ID --body publish.json --use-api-key --summary --json\n  fa agent rollback AGENT_ID VERSION");
     for op in operations() {
         let mut cmd = Command::new(op.command.clone()).about(op.summary.clone());
         cmd = match op.command.as_str() {
@@ -102,7 +103,10 @@ pub(crate) fn commands(mut root: Command) -> Command {
             }
             let mut hints = Vec::new();
             if p.name == "idempotency-key" {
-                hints.push("Use the same key and identical body to recover a call request within 24 hours.".into());
+                hints.push(
+                    "Use the same key and identical body to recover a request within 24 hours."
+                        .into(),
+                );
             } else if !p.description.is_empty() {
                 hints.push(p.description.clone());
             }
@@ -155,6 +159,7 @@ pub(crate) fn commands(mut root: Command) -> Command {
                 );
             }
         }
+        cmd = campaign::configure(cmd, &op.command);
         if op.command == "get-agent-session-recording" {
             cmd = cmd
                 .arg(
@@ -705,7 +710,13 @@ fn dispatch(api: &Api, name: &str, m: &ArgMatches, op: Option<&Operation>) -> Re
     if dest.is_some_and(Path::exists) {
         return Err(input("Recording output already exists"));
     }
+    if name == "export-campaign" {
+        return campaign::export(api, req, Path::new(required(m, "output")));
+    }
     let data = decode(api.send(&op.method, req)?)?;
+    if op.path.starts_with("/v1/agent/campaigns") || op.path.starts_with("/v1/agent/do-not-call") {
+        return campaign::result(name, data);
+    }
     if let Some(dest) = dest {
         let role = required(m, "track");
         let track = data["tracks"]
