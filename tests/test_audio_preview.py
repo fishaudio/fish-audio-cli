@@ -80,6 +80,15 @@ class CompareTest(unittest.TestCase):
         while self.drain(0):
             pass
         self.assertEqual(self.child.returncode, status, self.out[-500:])
+        # macOS can set PENDIN when canonical mode returns. Exercise the next
+        # line of input before comparing all settings, including echo and flags.
+        os.write(self.master, b"restored")
+        self.assertFalse(select.select([self.slave], [], [], 0)[0])
+        os.write(self.master, b"\n")
+        self.assertTrue(select.select([self.slave], [], [], 1)[0])
+        self.assertEqual(os.read(self.slave, 64), b"restored\n")
+        echo_start = len(self.out)
+        self.until(lambda: b"restored" in self.out[echo_start:])
         self.assertEqual(termios.tcgetattr(self.slave), self.initial)
         self.assertFalse((self.root / "config").exists())
         for line in self.plays():
