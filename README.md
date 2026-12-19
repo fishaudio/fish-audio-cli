@@ -86,6 +86,22 @@ fa play hello.mp3
 For a live preview, omit `-o`. To play and save in a single request, add
 `--play` alongside `-o`. [Learn about streaming and subtitles](https://docs.fish.audio/cli/tts).
 
+## Compare two recordings offline
+
+With two local MP3 or WAV files, run this in an interactive terminal.
+Playback starts with A. Neither file is uploaded or changed.
+
+```sh
+fa play a.wav --compare b.wav
+```
+
+Press **A** or **B** to play either take from the start, **Space** to stop
+or replay, **Enter** to print your choice, or **Esc** to exit. Comparison
+requires a terminal and does not support `--json`.
+
+If you hear nothing, run `fa doctor audio` for a silent check or
+`fa doctor audio --play` to play a short test chime. Both work offline.
+
 ## Find a voice
 
 Search public voices without signing in. In the JSON output, choose an ID
@@ -119,6 +135,11 @@ to select it explicitly even if a browser session exists. Verify `team_id` and
 ```sh
 fa auth key-info --use-api-key --json
 ```
+
+For [speech generation](https://docs.fish.audio/cli/tts), use `-o FILE --json`
+to save audio and read the requested voice and speed from the receipt.
+If you get `synthesis_unconfirmed`, check team usage before retrying.
+A `Retry-After` header alone cannot rule out a duplicate charge.
 
 For example, run the tests attached to a remote Voice Agent draft. Set
 `AGENT_ID` to an agent in that team and grant `agents:read` and `agents:write`.

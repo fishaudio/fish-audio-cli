@@ -13,6 +13,16 @@ pub(crate) fn color_enabled() -> bool {
     std::env::var_os("NO_COLOR").is_none_or(|v| v.is_empty())
 }
 
+pub(crate) fn file_size(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("{:.1} KiB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
 pub(crate) fn can_redraw_stderr() -> bool {
     let supported =
         io::stderr().is_terminal() && std::env::var_os("TERM").is_none_or(|v| v != "dumb");
@@ -42,12 +52,12 @@ pub(crate) fn fit(text: &str, width: usize) -> String {
 
 // The cursor stays on the last line of the panel. Only the panel's own lines are redrawn.
 #[derive(Default)]
-struct Screen {
+pub(crate) struct Screen {
     lines: usize,
 }
 
 impl Screen {
-    fn draw(&mut self, out: &mut impl Write, rows: &[String]) -> io::Result<()> {
+    pub(crate) fn draw(&mut self, out: &mut impl Write, rows: &[String]) -> io::Result<()> {
         let mut frame = Vec::new();
         let height = self.lines.max(rows.len());
         if self.lines > 1 {
@@ -71,25 +81,25 @@ impl Screen {
 }
 
 pub(crate) struct Animation {
-    stop: Option<mpsc::Sender<String>>,
+    stop: Option<mpsc::Sender<()>>,
     worker: Option<JoinHandle<io::Result<()>>>,
 }
 
 impl Animation {
     pub(crate) fn open(
         started: Instant,
-        mut render: impl FnMut(Duration, usize, usize, Option<&str>) -> Vec<String> + Send + 'static,
+        mut render: impl FnMut(Duration, usize, usize, bool) -> Vec<String> + Send + 'static,
     ) -> Option<Self> {
         if !can_redraw_stderr() {
             return None;
         }
-        let (tx, rx) = mpsc::channel::<String>();
+        let (tx, rx) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("terminal-animation".into())
             .spawn(move || {
                 let stderr = io::stderr();
                 let mut screen = Screen::default();
-                let mut receipt = None;
+                let mut done = false;
                 loop {
                     let (Width(w), Height(h)) =
                         terminal_size_of(&stderr).unwrap_or((Width(80), Height(24)));
@@ -97,15 +107,15 @@ impl Animation {
                         started.elapsed(),
                         usize::from(w).saturating_sub(1),
                         usize::from(h),
-                        receipt.as_deref(),
+                        done,
                     );
                     screen.draw(&mut stderr.lock(), &rows)?;
-                    if receipt.is_some() {
+                    if done {
                         return writeln!(stderr.lock());
                     }
                     match rx.recv_timeout(Duration::from_millis(75)) {
                         Err(mpsc::RecvTimeoutError::Timeout) => (),
-                        Ok(summary) => receipt = Some(summary),
+                        Ok(()) => done = true,
                         Err(mpsc::RecvTimeoutError::Disconnected) => {
                             return screen.draw(&mut stderr.lock(), &[]);
                         }
@@ -119,8 +129,8 @@ impl Animation {
         })
     }
 
-    pub(crate) fn complete(mut self, receipt: String) -> bool {
-        let sent = self.stop.take().unwrap().send(receipt).is_ok();
+    pub(crate) fn complete(mut self) -> bool {
+        let sent = self.stop.take().unwrap().send(()).is_ok();
         self.worker.take().unwrap().join().is_ok_and(|r| r.is_ok()) && sent
     }
 }
@@ -164,6 +174,14 @@ pub(crate) fn one_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn display_file_sizes_in_binary_units() {
+        assert_eq!(file_size(821), "821 B");
+        assert_eq!(file_size(1024), "1.0 KiB");
+        assert_eq!(file_size(46437), "45.3 KiB");
+        assert_eq!(file_size(1_572_864), "1.5 MiB");
+    }
 
     #[test]
     fn loading_fits_one_line_and_animates_only_the_icon() {

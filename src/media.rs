@@ -1,3 +1,9 @@
+mod compare;
+mod doctor;
+mod player;
+pub(crate) use compare::compare;
+pub(crate) use doctor::Doctor;
+
 use crate::{
     Output, failure,
     production::Interrupt,
@@ -5,8 +11,6 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use reqwest::blocking::multipart::Part;
-#[cfg(not(windows))]
-use std::process::Command;
 use std::{
     fs::File,
     io::{self, IsTerminal, Read, Seek, SeekFrom, Write},
@@ -20,8 +24,8 @@ use symphonia::core::{
     probe::Hint,
 };
 
-pub(crate) fn play_local(path: &Path, json: bool) -> Result<Option<Output>> {
-    let name = path.display();
+fn inspect(path: &Path) -> Result<(u64, Option<std::time::Duration>)> {
+    let name = terminal::one_line(&path.to_string_lossy());
     let metadata = path
         .metadata()
         .map_err(|err| invalid(&format!("Cannot open {name}: {err}")))?;
@@ -36,6 +40,15 @@ pub(crate) fn play_local(path: &Path, json: bool) -> Result<Option<Output>> {
             "Cannot read an audio track from {name}. Try an MP3 or WAV file."
         ))
     })?;
+    Ok((
+        metadata.len(),
+        duration.and_then(|secs| std::time::Duration::try_from_secs_f64(secs).ok()),
+    ))
+}
+
+pub(crate) fn play_local(path: &Path, json: bool) -> Result<Option<Output>> {
+    let name = path.display();
+    let (bytes, duration) = inspect(path)?;
     let panel = if !json && io::stdout().is_terminal() && terminal::can_redraw_stderr() {
         let filename = path
             .file_name()
@@ -43,8 +56,8 @@ pub(crate) fn play_local(path: &Path, json: bool) -> Result<Option<Output>> {
             .to_string_lossy();
         preview::local_file(
             &filename,
-            metadata.len(),
-            duration.and_then(|secs| std::time::Duration::try_from_secs_f64(secs).ok()),
+            bytes,
+            duration,
             file_levels(path).ok().into_iter().flatten(),
         )
     } else {
@@ -56,7 +69,7 @@ pub(crate) fn play_local(path: &Path, json: bool) -> Result<Option<Output>> {
     }
     play_file_with_interrupt(path, interrupt.as_ref())
         .map_err(|err| failure("playback_failed", 1, &format!("{err:#}")))?;
-    if panel.is_some_and(|panel| panel.complete(String::new())) {
+    if panel.is_some_and(terminal::Animation::complete) {
         return Ok(None);
     }
     Ok(Some(Output::new(
@@ -69,67 +82,10 @@ pub(crate) fn play_file(path: &Path) -> Result<()> {
     play_file_with_interrupt(path, None)
 }
 
-fn play_file_with_interrupt(path: &Path, _interrupt: Option<&Interrupt>) -> Result<()> {
-    let path = path.canonicalize()?;
-    #[cfg(not(windows))]
-    let run = |cmd: &mut Command| match _interrupt {
-        Some(interrupt) => interrupt.run_file_player(cmd),
-        None => cmd.output(),
-    };
-    #[cfg(target_os = "macos")]
-    let result = run(Command::new("afplay").arg(path)).context("Could not start afplay")?;
-    #[cfg(windows)]
-    {
-        let output = rodio::OutputStreamBuilder::open_default_stream()
-            .context("Could not open the audio output device")?;
-        let sink = rodio::Sink::connect_new(output.mixer());
-        sink.append(rodio::Decoder::try_from(File::open(path)?)?);
-        sink.sleep_until_end();
-    }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let result = run(Command::new("ffplay")
-        .args([
-            "-v",
-            "error",
-            "-nodisp",
-            "-autoexit",
-            "-protocol_whitelist",
-            "file",
-            "-i",
-        ])
-        .arg(&path))
-    .or_else(|err| {
-        if err.kind() != std::io::ErrorKind::NotFound {
-            return Err(err);
-        }
-        run(Command::new("mpv")
-            .args([
-                "--no-config",
-                "--access-references=no",
-                "--no-video",
-                "--really-quiet",
-                "--",
-            ])
-            .arg(&path))
-    })
-    .context(
-        "Could not start an audio player. Install ffplay or mpv and check your audio output.",
-    )?;
-    #[cfg(not(windows))]
-    {
-        let detail = String::from_utf8_lossy(&result.stderr);
-        let detail = detail.trim();
-        // ffplay can exit successfully even when it failed to open the file or audio device.
-        ensure!(
-            result.status.success() && !detail.lines().any(|line| line.contains("Failed to open")),
-            "Audio playback failed ({}). {}",
-            result.status,
-            if detail.is_empty() {
-                "Check the audio format and output device."
-            } else {
-                detail
-            }
-        );
+fn play_file_with_interrupt(path: &Path, interrupt: Option<&Interrupt>) -> Result<()> {
+    let mut audio = player::Player::start(path, interrupt)?;
+    while !audio.finished()? {
+        std::thread::sleep(std::time::Duration::from_millis(15));
     }
     Ok(())
 }

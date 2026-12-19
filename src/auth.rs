@@ -143,6 +143,30 @@ pub(crate) struct HttpMeta {
     pub(crate) retry_after: Option<String>,
 }
 
+impl HttpMeta {
+    pub(crate) fn failure(
+        self,
+        code: &'static str,
+        exit: u8,
+        message: String,
+        status: u16,
+        issues: Vec<ValidationIssue>,
+    ) -> anyhow::Error {
+        anyhow!(super::Failure(
+            code,
+            exit,
+            message,
+            Some(status),
+            self.request_id,
+            self.upstream_code,
+            super::FailureDetails {
+                issues,
+                retry_after: self.retry_after
+            }
+        ))
+    }
+}
+
 pub(crate) fn extract_headers(headers: &reqwest::header::HeaderMap) -> HttpMeta {
     let clean = |name: &str, max: usize| {
         headers
@@ -162,7 +186,7 @@ pub(crate) fn extract_headers(headers: &reqwest::header::HeaderMap) -> HttpMeta 
                 && s.bytes()
                     .all(|c| c.is_ascii_alphanumeric() || b"-_.:".contains(&c))
         })
-        .map(str::to_owned);
+        .map(sanitize_diagnostic);
     HttpMeta {
         request_id,
         upstream_code: clean("x-fish-error-code", 64),
@@ -389,15 +413,7 @@ fn check_status(res: Response, step: &str) -> Result<Response> {
     } else {
         Vec::new()
     };
-    Err(anyhow!(super::Failure(
-        code,
-        exit,
-        message,
-        Some(status.as_u16()),
-        meta.request_id,
-        meta.upstream_code,
-        issues
-    )))
+    Err(meta.failure(code, exit, message, status.as_u16(), issues))
 }
 fn request_grant(
     client: &Client,
@@ -890,13 +906,12 @@ pub(crate) fn send_once_with_timeout(
             if let Some(id) = &meta.request_id {
                 append_sentence(&mut message, &format!("Request ID {id}"));
             }
-            Err(failure_with_meta(
+            Err(meta.failure(
                 "outcome_unconfirmed",
                 1,
                 message,
-                Some(status.as_u16()),
-                meta.request_id,
-                meta.upstream_code,
+                status.as_u16(),
+                Vec::new(),
             ))
         }
         Ok(res) => check_status(res, step),

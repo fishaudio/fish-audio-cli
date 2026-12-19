@@ -32,7 +32,8 @@ pub(super) fn request(
         request,
         "Timestamped synthesis",
         "Check team usage before generating again.",
-    )?;
+    )
+    .map_err(crate::production::synthesis_error)?;
     let headers = started.elapsed().as_millis() as u64;
     ensure!(
         response

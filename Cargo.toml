@@ -1,6 +1,6 @@
 [package]
 name = "fish-audio-cli"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 description = "Fish Audio command-line client"
 license = "Apache-2.0"
@@ -31,11 +31,14 @@ tiny_http = "0.12"
 url = "2"
 open = "5"
 ctrlc = "3"
+crossterm = { version = "0.29", default-features = false, features = ["events", "windows"] }
 terminal_size = "0.4"
+unicode-segmentation = "1"
 unicode-width = "0.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+signal-hook = "0.3"
 
 [target.'cfg(windows)'.dependencies]
 anstyle-query = "1"

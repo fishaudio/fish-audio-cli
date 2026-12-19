@@ -46,11 +46,32 @@ fn paint(column: &mut [u8; FISH_ROWS * 2], stroke: Stroke, swing: f64, ink: u8) 
     }
 }
 
+// Keep full and half cells in the same palette, including terminals without true color.
+fn shade(x: usize, width: usize) -> u8 {
+    const OCEAN: [u8; 14] = [49, 50, 51, 45, 45, 39, 75, 75, 69, 105, 105, 141, 141, 183];
+    OCEAN[x * (OCEAN.len() - 1) / width.saturating_sub(1).max(1)]
+}
+
 pub(crate) fn fish(ms: u64, energy: f64, color: bool) -> [String; FISH_ROWS] {
+    draw(ms, energy, color, &[])
+}
+
+pub(crate) fn reacting(ms: u64, color: bool, trail: &[u8]) -> [String; FISH_ROWS] {
+    let energy = trail.iter().rev().take(3).copied().max().unwrap_or(0);
+    draw(ms, f64::from(energy) / 7., color, trail)
+}
+
+fn draw(ms: u64, energy: f64, color: bool, trail: &[u8]) -> [String; FISH_ROWS] {
     let angle = std::f64::consts::TAU * (ms % PERIOD_MS) as f64 / PERIOD_MS as f64;
     let swing = 0.5 * (1.0 - angle.cos()) * energy.clamp(0.0, 1.0);
     let mut rows: [String; FISH_ROWS] = Default::default();
     for (x, &stroke) in BODY.iter().enumerate() {
+        // Carry recent audio peaks towards the tail while keeping the silhouette readable.
+        let age = (BODY.len() - 1 - x) / 2;
+        let peak = trail.iter().rev().nth(age).copied().unwrap_or(0);
+        let lift = (peak / 3).min(2) * 3;
+        let stroke = stroke.map(|(top, bottom)| (top.saturating_sub(lift), bottom));
+        let tint = shade(x, BODY.len());
         let mut column = [0; FISH_ROWS * 2];
         if x >= BODY.len() - BELLY.len() {
             paint(&mut column, BELLY[x - (BODY.len() - BELLY.len())], swing, 1);
@@ -66,16 +87,13 @@ pub(crate) fn fish(ms: u64, energy: f64, color: bool) -> [String; FISH_ROWS] {
             }
             // Fill the cell itself for a continuous stem even with terminal line padding.
             if color && top == bottom && top != 0 {
-                row.push_str(if top == 2 {
-                    "\x1b[7m \x1b[0m"
-                } else {
-                    "\x1b[48;5;245m \x1b[0m"
-                });
+                let bg = if top == 2 { tint } else { 245 };
+                let _ = write!(row, "\x1b[48;5;{bg}m \x1b[0m");
                 continue;
             }
             if color && matches!((top, bottom), (2, 1) | (1, 2)) {
                 let body = if top == 2 { '▀' } else { '▄' };
-                let _ = write!(row, "\x1b[48;5;245m{body}\x1b[0m");
+                let _ = write!(row, "\x1b[38;5;{tint};48;5;245m{body}\x1b[0m");
                 continue;
             }
             let (glyph, ink) = match (top, bottom) {
@@ -84,8 +102,9 @@ pub(crate) fn fish(ms: u64, energy: f64, color: bool) -> [String; FISH_ROWS] {
                 (top, bottom) if top > bottom => ('▀', top),
                 (_, bottom) => ('▄', bottom),
             };
-            if color && ink == 1 {
-                let _ = write!(row, "\x1b[38;5;245m{glyph}\x1b[0m");
+            if color && ink != 0 {
+                let fg = if ink == 1 { 245 } else { tint };
+                let _ = write!(row, "\x1b[38;5;{fg}m{glyph}\x1b[0m");
             } else {
                 row.push(glyph);
             }

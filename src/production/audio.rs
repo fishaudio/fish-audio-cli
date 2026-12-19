@@ -64,31 +64,15 @@ impl Interrupt {
     }
 
     #[cfg(not(windows))]
-    pub(crate) fn run_file_player(
+    pub(crate) fn spawn_file_player(
         &self,
         cmd: &mut std::process::Command,
-    ) -> io::Result<std::process::Output> {
-        use std::process::{Output, Stdio};
-        let (child, mut errors) = {
-            let mut active = self.0.lock().unwrap();
-            let mut child = cmd
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::piped())
-                .spawn()?;
-            let errors = child.stderr.take().unwrap();
-            let child = Arc::new(Mutex::new(child));
-            active.player = Some(Arc::downgrade(&child));
-            (child, errors)
-        };
-        let mut stderr = Vec::new();
-        errors.read_to_end(&mut stderr)?;
-        let status = child.lock().unwrap().wait()?;
-        Ok(Output {
-            status,
-            stdout: Vec::new(),
-            stderr,
-        })
+    ) -> io::Result<Arc<Mutex<std::process::Child>>> {
+        // Register the player before an interrupt can exit the process.
+        let mut active = self.0.lock().unwrap();
+        let child = Arc::new(Mutex::new(cmd.spawn()?));
+        active.player = Some(Arc::downgrade(&child));
+        Ok(child)
     }
 }
 
@@ -169,7 +153,8 @@ impl AudioOutput {
             );
         let native_play = !alternative || native_pcm_stream;
         let preview = if interactive && play && native_play {
-            Preview::open(started, &args.model, &args.latency, args.voice.as_deref())
+            let voice = args.options.preview_voice(args.voice.as_deref());
+            Preview::open(started, &args.model, &args.latency, voice)
         } else {
             None
         };

@@ -495,3 +495,139 @@ fn timestamped_sse_commits_only_after_a_clean_stream() {
         }
     }
 }
+
+#[test]
+fn paid_errors_preserve_diagnostics_and_never_resubmit() {
+    use clap::Parser;
+    use tiny_http::Header;
+    let client = Client::builder().no_proxy().build().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    for (status, timestamps) in [
+        (429, false),
+        (503, false),
+        (408, false),
+        (429, true),
+        (503, true),
+    ] {
+        let crate::Command::Tts(mut args) = crate::Cli::try_parse_from(["fa", "tts", "test"])
+            .unwrap()
+            .command
+        else {
+            unreachable!()
+        };
+        let path = dir.path().join("take.mp3");
+        args.output = Some(path.clone());
+        args.timestamps = timestamps;
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.server_addr());
+        let worker = thread::spawn(move || {
+            let req = server
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+                .unwrap();
+            let mut reply = Response::empty(status);
+            for (key, value) in [
+                ("Retry-After", "30"),
+                ("x-request-id", "fixture-35"),
+                ("x-fish-error-code", "test_limit"),
+            ] {
+                reply.add_header(Header::from_bytes(key, value).unwrap());
+            }
+            req.respond(reply).unwrap();
+            assert!(
+                server
+                    .recv_timeout(Duration::from_millis(80))
+                    .unwrap()
+                    .is_none()
+            );
+        });
+        let output =
+            AudioOutput::prepare(&args, Interrupt::default(), false, playback::open).unwrap();
+        let error = generate(&client, &base, "fixture", &args, None, output).unwrap_err();
+        worker.join().unwrap();
+        let (exit, msg) = crate::format_failure(&error, true);
+        assert_eq!(exit, 1, "{msg}");
+        let result: Value = serde_json::from_str(&msg).unwrap();
+        let detail = &result["error"];
+        assert_eq!(detail["retryable"], false);
+        assert_eq!(detail["http_status"], status);
+        assert_eq!(detail["request_id"], "fixture-35");
+        assert_eq!(detail["upstream_code"], "test_limit");
+        assert_eq!(detail["retry_after"], "30");
+        if !timestamps {
+            assert_eq!(detail["code"], "synthesis_unconfirmed");
+        }
+        let (_, text) = crate::format_failure(&error, false);
+        assert!(
+            text.contains(&status.to_string())
+                && text.contains("Retry-After: 30")
+                && text.contains("fixture-35")
+        );
+        assert!(!path.exists());
+    }
+    let err = synthesis_error(failure("connection_failed", 5, "disconnected"));
+    let (exit, response) = crate::format_failure(&err, true);
+    let data: Value = serde_json::from_str(&response).unwrap();
+    assert_eq!(exit, 1);
+    assert!(data["error"]["http_status"].is_null());
+    assert!(data["error"].get("retry_after").is_none());
+    assert_eq!(data["error"]["retryable"], false);
+}
+
+#[test]
+fn synthesis_settings_preserve_intent_without_copying_references() {
+    use clap::Parser;
+    let settings = |extra: &[&str]| {
+        let crate::Command::Tts(args) =
+            crate::Cli::try_parse_from(["fa", "tts", "private script"].iter().chain(extra))
+                .unwrap()
+                .command
+        else {
+            unreachable!()
+        };
+        let mut data = json!({});
+        args.options
+            .add_receipt_settings(&mut data, args.voice.as_deref());
+        let displayed = args.options.preview_voice(args.voice.as_deref());
+        assert_eq!(
+            displayed,
+            match data["voice_source"].as_str().unwrap() {
+                "inline" => Some("inline-reference"),
+                "voice_id" => args.voice.as_deref(),
+                _ => None,
+            }
+        );
+        assert!(!data.to_string().contains("private"));
+        data
+    };
+    assert_eq!(
+        settings(&[]),
+        json!({"voice_id":null,"voice_source":"service_default","speed":null})
+    );
+    let voice = settings(&[
+        "--voice",
+        "demo",
+        "--speed",
+        "1.25",
+        "--language",
+        " zh ",
+        "--volume",
+        "0",
+        "--normalize",
+        "false",
+    ]);
+    assert_eq!(
+        voice,
+        json!({"voice_id":"demo","voice_source":"voice_id","speed":1.25,"language":"zh","volume":0.0,"normalize":false})
+    );
+    let inline = settings(&[
+        "--reference-audio",
+        "private.wav",
+        "--reference-text",
+        "private sample",
+    ]);
+    assert_eq!(
+        inline,
+        json!({"voice_id":null,"voice_source":"inline","speed":null})
+    );
+}
