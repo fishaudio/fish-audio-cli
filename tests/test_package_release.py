@@ -170,6 +170,33 @@ class PackageReleaseTest(unittest.TestCase):
             )
             self.assertEqual(ver.stdout.strip(), "fishaudio 0.1.0")
 
+            marker = install_root / "bin" / ".fishaudio-notify"
+            self.assertFalse(marker.exists(), "a mirror install must not enable notices")
+
+            # Route the official installer's URLs to the same local fixtures.
+            local = root / "installer.sh"
+            local.write_text(Path(script).read_text().replace(
+                "https://github.com/fishaudio/fish-audio-cli/releases", base_url
+            ).replace("https://api.github.com/repos/fishaudio/fish-audio-cli/releases/latest",
+                      f"{base_url}/latest.json"))
+
+            def install(*args):
+                subprocess.run(["sh", str(local), "--root", str(install_root), *args],
+                               capture_output=True, text=True, check=True)
+
+            install()
+            self.assertFalse(marker.exists(), "an upgrade must preserve prior defaults")
+            install("--uninstall")
+            install()
+            self.assertEqual(marker.read_bytes(), b"")
+            install()
+            self.assertTrue(marker.is_file())
+            install("--version", "0.1.0")
+            self.assertFalse(marker.exists(), "an explicit pin must disable the installer default")
+            install("--uninstall")
+            install()
+            self.assertTrue(marker.is_file())
+
             # 2. Uninstall removes both
             un = subprocess.run(
                 ["sh", script, "--uninstall", "--root", str(install_root)],
@@ -179,6 +206,7 @@ class PackageReleaseTest(unittest.TestCase):
             self.assertEqual(un.returncode, 0, un.stderr)
             self.assertFalse(installed_bin.exists())
             self.assertFalse(os.path.lexists(installed_alias))
+            self.assertFalse(marker.exists())
 
             # 3. Foreign `fa` blocks installation
             (install_root / "bin").mkdir(parents=True, exist_ok=True)

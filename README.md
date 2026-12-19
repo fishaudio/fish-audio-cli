@@ -11,6 +11,8 @@ Use `fa` or `fishaudio` for the same commands.
 
 Choose one installation method. The official scripts download the latest stable
 [release](https://github.com/fishaudio/fish-audio-cli/releases/latest) and verify the binary archive's SHA-256 checksum.
+Fresh, unpinned installs from the official scripts enable [update notices](#update).
+Run `fa update policy off` to disable them. Updates install only when you request them.
 
 ### macOS and Linux
 
@@ -217,8 +219,14 @@ fa api show POST /v1/tts --json
 
 ## Update
 
-For a standalone installation, check for a release with `fa update --check`.
-To install the latest stable version without prompting, run the following.
+Run `fa update --check` to check your installation channel without installing anything.
+Use `fa update policy` to see your current preference and its source. To change it,
+run `fa update policy notify` or `fa update policy off`. Both command names share
+your user preference. Upgrading the CLI keeps your existing choice. Homebrew,
+APT, pinned, mirror and source installs start with notices off unless you opt in.
+
+For a standalone installation, these commands install the latest stable release
+without prompting and show the installed version.
 
 ```sh
 fa update
@@ -239,11 +247,12 @@ architecture in the standard User-Agent header. Fish Audio uses these fields
 in server logs to understand API usage and diagnose failures. The CLI sends
 no separate analytics events or command history.
 
-Set `FISHAUDIO_UPDATE_CHECK=1` to opt in to a daily background version check
-after successful online commands in an interactive terminal. A later command
-shows one notice per new version on stderr. Checks skip CI, redirected streams,
-offline commands and JSON output. A failed check backs off for about six hours.
-The check never installs software.
+With notices enabled, a successful online command in an interactive terminal can
+start a daily background check of public version metadata on GitHub for your
+installation channel. A later command shows one notice per new version on stderr.
+Checks skip CI, redirected streams, offline commands and JSON output. Failed
+checks back off for about six hours. Set `FISHAUDIO_UPDATE_CHECK=0` or `1` to
+override the preference for a process. Explicit `fa update --check` still works.
 
 ## Contribute
 

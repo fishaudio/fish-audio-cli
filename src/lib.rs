@@ -49,7 +49,8 @@ use std::{
   fa api protocols --json               Discover realtime WebSocket commands
   fa api show POST /v1/tts --json       Inspect credentials and CLI mapping (add --schema for request and response types)
   fa agent --help                       Manage Voice Agents and run CI tests
-  fa update --check                     Check for newer CLI releases or self-update
+  fa update --check                     Check for a newer CLI release without installing
+  fa update policy                      Inspect or configure background update notices
 
 The examples use fa. If you downloaded the fishaudio binary, run the same commands with fishaudio.
 Use --use-api-key on supported commands in CI. Read JSON from stdout and diagnostics from stderr. Exit 0 indicates success. Paid writes and inference may already have started on disconnect; check the result before retrying."

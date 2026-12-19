@@ -18,28 +18,33 @@ pub(super) struct Session {
     _lock: File,
 }
 
+pub(crate) fn ensure_private_dir(dir: &Path) -> Result<()> {
+    #[cfg(unix)]
+    let created = DirBuilder::new().mode(0o700).create(dir);
+    #[cfg(windows)]
+    let created = DirBuilder::new().create(dir);
+    match created {
+        Ok(()) => (),
+        Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
+        Err(e) => return Err(e).with_context(|| format!("Cannot create {}", dir.display())),
+    }
+    let meta = fs::symlink_metadata(dir)?;
+    ensure!(meta.is_dir(), "{} must be a directory.", dir.display());
+    #[cfg(unix)]
+    {
+        // geteuid takes no arguments and has no failure mode.
+        ensure!(
+            meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0,
+            "{} must be owned by your account with permissions 0700.",
+            dir.display()
+        );
+    }
+    Ok(())
+}
+
 impl Session {
     pub(super) fn open(dir: &Path) -> Result<Self> {
-        #[cfg(unix)]
-        let created = DirBuilder::new().mode(0o700).create(dir);
-        #[cfg(windows)]
-        let created = DirBuilder::new().create(dir);
-        match created {
-            Ok(()) => (),
-            Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
-            Err(e) => return Err(e).with_context(|| format!("Cannot create {}", dir.display())),
-        }
-        let meta = fs::symlink_metadata(dir)?;
-        ensure!(meta.is_dir(), "{} must be a directory.", dir.display());
-        #[cfg(unix)]
-        {
-            // geteuid takes no arguments and has no failure mode.
-            ensure!(
-                meta.uid() == unsafe { libc::geteuid() } && meta.mode() & 0o077 == 0,
-                "{} must be owned by your account with permissions 0700.",
-                dir.display()
-            );
-        }
+        ensure_private_dir(dir)?;
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true).truncate(false);
         #[cfg(unix)]

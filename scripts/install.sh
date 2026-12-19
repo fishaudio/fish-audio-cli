@@ -72,6 +72,13 @@ BASE_URL="${BASE_URL%/}"
 BIN_DIR="$INSTALL_ROOT/bin"
 PROGRAM_PATH="$BIN_DIR/fishaudio"
 ALIAS_PATH="$BIN_DIR/fa"
+NOTICE_MARKER="$BIN_DIR/.fishaudio-notify"
+
+remove_notice_marker() {
+  if [ -f "$NOTICE_MARKER" ] && [ ! -s "$NOTICE_MARKER" ] && [ ! -L "$NOTICE_MARKER" ]; then
+    rm -f "$NOTICE_MARKER"
+  fi
+}
 
 check_foreign_alias() {
   if [ -L "$ALIAS_PATH" ]; then
@@ -88,6 +95,7 @@ check_foreign_alias() {
 
 if [ "$UNINSTALL" -eq 1 ]; then
   check_foreign_alias
+  remove_notice_marker
   if [ -L "$ALIAS_PATH" ]; then
     rm -f "$ALIAS_PATH"
   elif [ -e "$ALIAS_PATH" ] && [ -e "$PROGRAM_PATH" ] && [ "$ALIAS_PATH" -ef "$PROGRAM_PATH" ]; then
@@ -207,6 +215,12 @@ resolve_latest_version() {
 
 check_foreign_alias
 TARGET="$(detect_target)"
+NOTICES=keep
+if [ -n "$VERSION" ] || [ "$BASE_URL" != "$DEFAULT_BASE_URL" ]; then
+  NOTICES=off
+elif [ ! -e "$PROGRAM_PATH" ] && [ ! -L "$PROGRAM_PATH" ] && [ ! -e "$ALIAS_PATH" ] && [ ! -L "$ALIAS_PATH" ]; then
+  NOTICES=notify
+fi
 
 TMPDIR_WORK="$(mktemp -d)"
 cleanup() {
@@ -276,6 +290,14 @@ ln -s fishaudio "$STAGED_LINK"
 mv -f "$STAGED_LINK" "$ALIAS_PATH"
 
 printf 'Installed %s to %s (alias: %s)\n' "$VER_OUT" "$PROGRAM_PATH" "$ALIAS_PATH"
+
+if [ "$NOTICES" = off ]; then
+  remove_notice_marker
+elif [ "$NOTICES" = notify ] && [ ! -e "$NOTICE_MARKER" ] && [ ! -L "$NOTICE_MARKER" ]; then
+  if (umask 077; set -C; : > "$NOTICE_MARKER") 2>/dev/null; then
+    printf '%s\n' 'New installs check GitHub daily after interactive online commands. No automatic installs. To disable, run fa update policy off.'
+  fi
+fi
 
 case ":${PATH:-}:" in
   *":$BIN_DIR:"*) ;;

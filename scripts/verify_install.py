@@ -56,10 +56,16 @@ def verify(feed, public):
         def uninstall():
             run(*cmd, "-Uninstall" if windows else "--uninstall")
             assert not os.path.lexists(app) and not os.path.lexists(alias)
+            assert not (root / "bin/.fishaudio-notify").exists()
 
         try:
             run(*cmd)
             latest = check(version)
+            has_policy = tuple(map(int, version.split("."))) >= (0, 3, 0)
+            if has_policy:
+                policy = json.loads(run(alias, "update", "policy", "--json"))
+                assert policy["effective"] == ("notify" if public else "off"), policy
+                assert not policy["auto_install"]
             uninstall()
             if version != "0.1.0":
                 run(*cmd, "-Version" if windows else "--version", "0.1.0")
@@ -68,6 +74,12 @@ def verify(feed, public):
                 assert report["update_available"] and report["latest_version"] == version
                 result = json.loads(run(alias, "update", "--yes", "--json"))
                 assert result["updated"] and check(version) == latest
+                if has_policy:
+                    policy = json.loads(run(app, "update", "policy", "--json"))
+                    assert policy["effective"] == "off", policy
+                    run(app, "update", "policy", "notify")
+                    assert json.loads(run(alias, "update", "policy", "--json"))["effective"] == "notify"
+                    run(alias, "update", "policy", "off")
                 uninstall()
             print(f"Verified {version}, both commands, upgrade and removal")
         finally:
