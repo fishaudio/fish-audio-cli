@@ -955,3 +955,115 @@ fn offline_licenses_and_agent_contracts() {
         serde_json::json!([{"type": "integer"}, {"type": "null"}])
     );
 }
+
+#[test]
+fn agent_confirmation_required_before_credentials_or_stdin() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let dir = tempfile::tempdir().unwrap();
+    let cases: &[(&[&str], &str)] = &[
+        (&["publish", "demo"], "--yes"),
+        (
+            &["publish", "demo", "--summary", "--body", "missing.json"],
+            "--yes",
+        ),
+        (
+            &["publish", "demo", "--body", "-", "--use-api-key"],
+            "--yes",
+        ),
+        (
+            &[
+                "call",
+                "start",
+                "--agent",
+                "demo",
+                "--from-number-id",
+                "line",
+                "--to",
+                "+12025550123",
+            ],
+            "--yes",
+        ),
+        (&["create-phone-call", "--body", "-"], "--yes"),
+        (
+            &[
+                "create-phone-call",
+                "--body",
+                "missing.json",
+                "--idempotency-key",
+                "same",
+            ],
+            "--yes",
+        ),
+        (&["delete", "demo"], "--confirm-name"),
+    ];
+    for (args, flag) in cases {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .env_remove("FISH_API_KEY")
+            .env("FISHAUDIO_CONFIG_DIR", dir.path())
+            .args(["--json", "agent"])
+            .args(*args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // A piped affirmative answer must not substitute for a flag.
+        let _ = child.stdin.take().unwrap().write_all(b"yes\n");
+        let result = child.wait_with_output().unwrap();
+        assert!(result.stdout.is_empty());
+        assert_eq!(result.status.code(), Some(2), "{args:?}");
+        let err: Value = serde_json::from_slice(&result.stderr).unwrap();
+        assert_eq!(err["error"]["code"], "confirmation_required", "{args:?}");
+        assert_eq!(err["error"]["retryable"], false);
+        assert!(err["error"]["message"].as_str().unwrap().contains(flag));
+    }
+}
+
+#[test]
+fn agent_confirmation_cannot_be_bypassed_by_generic_flags_or_api_call() {
+    let dir = tempfile::tempdir().unwrap();
+    for (args, code) in [
+        (vec!["agent", "delete", "demo", "--yes"], "invalid_input"),
+        (
+            vec!["agent", "publish", "demo", "--yes=false"],
+            "invalid_input",
+        ),
+        (
+            vec!["api", "call", "POST", "/v1/agent/phone-calls", "--yes"],
+            "dedicated_command",
+        ),
+        (
+            vec![
+                "api",
+                "call",
+                "POST",
+                "/v1/agent/agents/{agent_id}/publish",
+                "--yes",
+            ],
+            "dedicated_command",
+        ),
+        (
+            vec![
+                "api",
+                "call",
+                "DELETE",
+                "/v1/agent/agents/{agent_id}",
+                "--yes",
+            ],
+            "dedicated_command",
+        ),
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .env_remove("FISH_API_KEY")
+            .env("FISHAUDIO_CONFIG_DIR", dir.path())
+            .args(&args)
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert!(result.stdout.is_empty());
+        assert_eq!(result.status.code(), Some(2));
+        let err: Value = serde_json::from_slice(&result.stderr).unwrap();
+        assert_eq!(err["error"]["code"], code, "{args:?}");
+    }
+}

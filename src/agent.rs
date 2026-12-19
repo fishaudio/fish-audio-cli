@@ -1,4 +1,5 @@
 mod campaign;
+mod confirm;
 mod phone;
 mod project;
 mod runs;
@@ -78,7 +79,7 @@ const CALL_MODE: &str = "Calls default to pipeline. The realtime preview runs in
 pub(crate) fn commands(mut root: Command) -> Command {
     root=root.subcommand_required(true).arg_required_else_help(true)
         .arg(flag("use-api-key").global(true).help("Use FISH_API_KEY for the team's requests"))
-        .after_help("Examples:\n  fa agent phone search --country-code US --json\n  fa agent call start --help\n  fa agent call recording --help\n  fa agent campaign list --json\n  fa agent call list --campaign-id CAMPAIGN_ID --json\n  fa agent do-not-call list --help\n  fa agent list --json\n  fa agent get-live-config AGENT_ID --json\n  fa agent export AGENT_ID --live -o transfer.json\n  fa agent import transfer.json --use-api-key --dry-run\n  fa agent pull AGENT_ID --dir my-agent\n  fa agent diff --dir my-agent\n  fa agent push --dir my-agent\n  fa agent check AGENT_ID --use-api-key --json > check.json &&\n  jq -e .publish_body check.json > publish.json &&\n  fa agent publish AGENT_ID --body publish.json --use-api-key --summary --json\n  fa agent rollback AGENT_ID VERSION");
+        .after_help("Examples:\n  fa agent phone search --country-code US --json\n  fa agent call start --help\n  fa agent call recording --help\n  fa agent campaign list --json\n  fa agent call list --campaign-id CAMPAIGN_ID --json\n  fa agent do-not-call list --help\n  fa agent list --json\n  fa agent get-live-config AGENT_ID --json\n  fa agent export AGENT_ID --live -o transfer.json\n  fa agent import transfer.json --use-api-key --dry-run\n  fa agent pull AGENT_ID --dir my-agent\n  fa agent diff --dir my-agent\n  fa agent push --dir my-agent\n\nCI (only when authorized to publish the tested draft):\n  fa agent check AGENT_ID --use-api-key --json > check.json &&\n  jq -e .publish_body check.json > publish.json &&\n  fa agent publish AGENT_ID --body publish.json --use-api-key --yes --summary --json\n\nTo restore a previous live version, see fa agent rollback --help.");
     for op in operations() {
         let mut cmd = Command::new(op.command.clone()).about(op.summary.clone());
         cmd = match op.command.as_str() {
@@ -178,11 +179,16 @@ pub(crate) fn commands(mut root: Command) -> Command {
             "delete" => cmd
                 .about("Permanently delete an agent after confirming its current name")
                 .arg(arg("confirm-name").value_name("EXACT_NAME").help("Supply the exact agent name for non-interactive deletion"))
-                .after_help("In a terminal, enter the agent's full name when prompted. Press Ctrl-C to cancel."),
-            "publish" => cmd.arg(flag("summary").help("Limit --json to version_number, is_live, config_hash and created. Full JSON is the default.")),
+                .after_help("In a terminal, type the exact current name when prompted. Press Ctrl-C to cancel. Scripts must use --confirm-name. There is no --yes shortcut."),
+            "publish" => cmd
+                .arg(flag("yes").help("Confirm publication without prompting. Required in scripts and with --body -"))
+                .after_help("Publishing makes the draft live for new sessions. A body with config also updates the draft. To publish only a tested draft, pass the publish_body from a passing fa agent check as --body FILE.")
+                .arg(flag("summary").help("Limit --json to version_number, is_live, config_hash and created. Full JSON is the default.")),
             "create" => cmd.after_help(format!("{CALL_MODE} Set config.mode to realtime to enable it.\n\nExample:\n  echo '{{\"name\":\"Receptionist\"}}' | fa agent create --body - --json")),
             "create-test" => cmd.after_help("Example JSON body:\n  {\"name\":\"Greeting\",\"agent_ids\":[\"AGENT_ID\"],\"conversation\":[{\"role\":\"user\",\"text\":\"Hello\"}],\"expectation\":\"Greets the caller.\"}"),
-            "create-phone-call" => cmd.after_help("Example JSON body:\n  {\"agent_id\":\"AGENT_ID\",\"phone_number_id\":\"NUMBER_ID\",\"to_number\":\"+12025550123\"}\nUse a published agent, an owned number, and the recipient's E.164 number."),
+            "create-phone-call" => cmd
+                .arg(phone::confirm_call_arg())
+                .after_help("Example JSON body:\n  {\"agent_id\":\"AGENT_ID\",\"phone_number_id\":\"NUMBER_ID\",\"to_number\":\"+12025550123\"}\nUse a published agent, an owned number, and the recipient's E.164 number.\nThis places a real, billable call. With --body -, pass --yes. In scripts, choose an idempotency key before dialing and keep it with the exact body."),
             "search-available-phone-numbers" => cmd.after_help("Search inventory: fa agent search-available-phone-numbers --country-code US --area-code 415 --json\nInspect available_phone_numbers, then see fa agent purchase-or-import-phone-number --help for rental."),
             "purchase-or-import-phone-number" => cmd.after_help("Purchasing a managed number starts a recurring rental. Example JSON body:\n  {\"provider\":\"twilio\",\"phone_number\":\"+12025550123\"}"),
             _ => cmd,
@@ -229,7 +235,7 @@ pub(crate) fn commands(mut root: Command) -> Command {
         }
         root = root.subcommand(cmd);
     }
-    root.subcommand(Command::new("check").after_help("CI: set FISH_API_KEY for the Agent team, then run fa agent check AGENT_ID --use-api-key --json. Exit 0 requires a complete passing batch. Gate publication on success and pass .publish_body to fa agent publish. Resume an existing batch with --batch ID.").about("Run attached tests against the draft and wait for every verdict; exit nonzero on failure")
+    root.subcommand(Command::new("check").after_help("CI: set FISH_API_KEY for the Agent team, then run fa agent check AGENT_ID --use-api-key --json. Exit 0 requires a complete passing batch. Gate publication on success and pass .publish_body to fa agent publish with --yes in CI. Resume an existing batch with --batch ID.").about("Run attached tests against the draft and wait for every verdict; exit nonzero on failure")
         .arg(pos("agent_id")).arg(arg("batch").help("Resume an existing batch without starting another"))
         .arg(arg("timeout").default_value("600").value_parser(clap::value_parser!(u64).range(1..=86400))))
 }
@@ -553,41 +559,14 @@ fn value<'a>(m: &'a ArgMatches, name: &str) -> Option<&'a str> {
 fn required<'a>(m: &'a ArgMatches, name: &str) -> &'a str {
     value(m, name).expect("required argument")
 }
-fn confirm_delete(api: &Api, id: &str, supplied: Option<&str>) -> Result<()> {
-    let agent = api.call("GET", &["agents", id], None)?;
-    ensure!(
-        string(&agent, "agent_id")? == id,
-        "Unexpected agent ID in confirmation lookup"
-    );
-    let name = string(&agent, "name")?;
-    let mut line = String::new();
-    let typed = match supplied {
-        Some(name) => name,
-        None if io::stdin().is_terminal() && io::stderr().is_terminal() => {
-            eprint!(
-                "Permanently delete agent {name:?} ({id})?\nType the full agent name to confirm: "
-            );
-            io::stderr().flush()?;
-            io::stdin().read_line(&mut line)?;
-            let Some(entered) = line.strip_suffix('\n') else {
-                return Err(input("Deletion cancelled."));
-            };
-            entered.strip_suffix('\r').unwrap_or(entered)
-        }
-        None => {
-            return Err(input(
-                "Non-interactive deletion requires --confirm-name EXACT_NAME.",
-            ));
-        }
-    };
-    if typed != name {
-        return Err(input("Agent name does not match. Deletion cancelled."));
-    }
-    Ok(())
-}
 pub(crate) use phone::catalog_command;
 pub(crate) fn execute(args: &ArgMatches) -> Result<Output> {
     let (name, m) = phone::resolve(args)?;
+    confirm::preflight(
+        name,
+        m,
+        io::stdin().is_terminal() && io::stderr().is_terminal(),
+    )?;
     let op = operations().iter().find(|op| op.command == name);
     let client = auth::http()?;
     let key = m.get_flag("use-api-key");
@@ -623,6 +602,16 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Output> {
     dispatch(&api, name, m, op)
 }
 fn dispatch(api: &Api, name: &str, m: &ArgMatches, op: Option<&Operation>) -> Result<Output> {
+    dispatch_with_prompt(api, name, m, op, confirm::prompt)
+}
+
+fn dispatch_with_prompt(
+    api: &Api,
+    name: &str,
+    m: &ArgMatches,
+    op: Option<&Operation>,
+    ask: impl FnOnce(&str) -> Result<String>,
+) -> Result<Output> {
     if matches!(name, "export" | "import") {
         return transfer::execute(api, name, m);
     }
@@ -646,9 +635,6 @@ fn dispatch(api: &Api, name: &str, m: &ArgMatches, op: Option<&Operation>) -> Re
         );
     }
     let op = op.context("Unknown Agent operation")?;
-    if name == "delete" {
-        confirm_delete(api, required(m, "agent_id"), value(m, "confirm-name"))?;
-    }
     let segments: Vec<_> = op
         .path
         .trim_start_matches("/v1/agent/")
@@ -671,23 +657,23 @@ fn dispatch(api: &Api, name: &str, m: &ArgMatches, op: Option<&Operation>) -> Re
             }
         }
     }
-    if matches!(
-        name,
-        "create-phone-call" | "purchase-or-import-phone-number" | "update-phone-number"
-    ) && let Some(body) = phone::body(m)?
-    {
-        if name == "create-phone-call" && value(m, "idempotency-key").is_none() {
-            let key = phone::idempotency_key();
-            eprintln!(
-                "Call idempotency key: {key}. To recover this request, repeat the same arguments with --idempotency-key {key}."
-            );
-            req = req.header("Idempotency-Key", key);
+    // Build one payload for both the prompt and the write. Never reopen a
+    // reviewed body or consume stdin twice, including through phone aliases.
+    let mut payload = match name {
+        "create-phone-call" | "purchase-or-import-phone-number" | "update-phone-number" => {
+            phone::body(m)?
         }
+        _ => None,
+    };
+    if payload.is_none() && op.request_types.iter().any(|s| s == "application/json") {
+        payload = value(m, "body").map(crate::read_json).transpose()?;
+    }
+    confirm::operation(api, name, m, payload.as_ref(), ask)?;
+    if let Some(body) = payload {
         req = req.json(&body);
-    } else if op.request_types.iter().any(|s| s == "application/json")
-        && let Some(path) = value(m, "body")
-    {
-        req = req.json(&crate::read_json(path)?);
+    }
+    if name == "create-phone-call" {
+        return phone::place_call(req, m);
     }
     if op.request_types.iter().any(|s| s == "multipart/form-data") {
         let mut form = multipart::Form::new();

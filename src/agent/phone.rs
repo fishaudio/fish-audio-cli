@@ -33,7 +33,7 @@ pub(crate) fn catalog_command(name: &str) -> String {
     format!("fa agent {name}")
 }
 
-fn e164(s: &str) -> std::result::Result<String, String> {
+pub(super) fn e164(s: &str) -> std::result::Result<String, String> {
     let digits = s.strip_prefix('+').unwrap_or("");
     if (2..=15).contains(&digits.len())
         && !digits.starts_with('0')
@@ -43,6 +43,9 @@ fn e164(s: &str) -> std::result::Result<String, String> {
     } else {
         Err("Use an E.164 phone number beginning with + and the country code.".into())
     }
+}
+pub(super) fn confirm_call_arg() -> Arg {
+    flag("yes").help("Confirm a real, billable call without prompting. Required without a terminal")
 }
 pub(super) fn commands(mut root: Command) -> Command {
     for (group, about, actions) in [
@@ -96,8 +99,8 @@ pub(super) fn commands(mut root: Command) -> Command {
                     .arg(arg("from-number-id").required(true).help("Owned number ID from fa agent phone list"))
                     .arg(arg("to").required(true).value_parser(e164).help("Recipient phone number in E.164 format"))
                     .arg(arg("idempotency-key").help("Reuse this key and the same arguments to recover a request within 24 hours"))
-                    .arg(flag("yes").help("Confirm dialing this destination"))
-                    .after_help("Example: fa agent call start --agent AGENT_ID --from-number-id NUMBER_ID --to +12025550123 --idempotency-key CALL_KEY --yes --json\nUse the returned session_id with fa agent call get SESSION_ID. For advanced overrides use fa agent create-phone-call --body FILE."),
+                    .arg(confirm_call_arg())
+                    .after_help("Example: fa agent call start --agent AGENT_ID --from-number-id NUMBER_ID --to +12025550123 --idempotency-key CALL_KEY --json\nUse the returned session_id with fa agent call get SESSION_ID. For advanced overrides use fa agent create-phone-call --body FILE."),
                 _ => root.find_subcommand(canonical).expect("bundled phone command").clone().name(short),
             };
             let cmd = if matches!(short, "release" | "end") {
@@ -142,10 +145,6 @@ pub(super) fn resolve(args: &ArgMatches) -> Result<(&str, &ArgMatches)> {
         "buy" => confirm(
             m,
             &format!("Start recurring rental for {}?", required(m, "number")),
-        )?,
-        "start" if group == "call" => confirm(
-            m,
-            &format!("Place a billable call to {}?", required(m, "to")),
         )?,
         "release" => confirm(
             m,
@@ -202,8 +201,34 @@ pub(super) fn body(m: &ArgMatches) -> Result<Option<Value>> {
     }
     Ok(None)
 }
-pub(super) fn idempotency_key() -> String {
+fn idempotency_key() -> String {
     let mut bytes = [0u8; 16];
     rand::rngs::OsRng.fill_bytes(&mut bytes);
     format!("fa-{:032x}", u128::from_be_bytes(bytes))
+}
+
+// Both command forms use the same single submission and recovery rules.
+// Keep machine diagnostics parseable even when the CLI generates the key.
+pub(super) fn place_call(mut req: RequestBuilder, m: &ArgMatches) -> Result<Output> {
+    let recovery = if value(m, "idempotency-key").is_none() {
+        let key = idempotency_key();
+        if !matches!(m.try_get_one::<bool>("json"), Ok(Some(true))) {
+            eprintln!("Call idempotency key: {key}. Keep it with the original request.");
+        }
+        req = req.header("Idempotency-Key", &key);
+        format!(
+            "Check the session before retrying. To recover within 24 hours, use the identical body and --idempotency-key {key}."
+        )
+    } else {
+        "Check the session before retrying. To recover within 24 hours, reuse the original --idempotency-key and identical body.".into()
+    };
+    let response = auth::send_once(req, "Place call", &recovery)?;
+    let data = decode(response).map_err(|_| {
+        failure(
+            "outcome_unconfirmed",
+            1,
+            &format!("Invalid call response. {recovery}"),
+        )
+    })?;
+    output_for("create-phone-call", data)
 }

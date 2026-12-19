@@ -139,6 +139,27 @@ and whether a new version was created. For validation failures, check
 You can also [install the CLI skill](https://docs.fish.audio/cli/quickstart#save-your-first-mp3)
 to give a coding assistant these workflows.
 
+### Updating automation for v0.2.2
+
+Review the target team and agent before authorizing a change. In a terminal,
+pressing Enter cancels publication or a call. For scripts, update these steps
+before upgrading the CLI.
+
+| Action | Required confirmation without a terminal |
+| --- | --- |
+| `fa agent publish` | Add `--yes` after approving publication, even with `--body` or `--summary --json`. |
+| `fa agent create-phone-call` or `fa agent call start` | Verify the agent, caller and recipient before adding `--yes`. A real call can incur charges. |
+| `fa agent delete` | Continue passing `--confirm-name "EXACT_NAME"`. The current name must match exactly. |
+
+Reading a body with `--body -` also requires `--yes` for publishing or dialing.
+A missing confirmation exits with `2` and reports `confirmation_required` on
+stderr with `--json`. A flag records the caller's intent. Keep any required
+human approval in your workflow.
+
+For calls, save a unique `--idempotency-key` and the exact request before
+sending. If the outcome is unknown, check sessions first. To recover within
+24 hours, use the same key and unchanged request.
+
 ## Copy a Voice Agent to another team
 
 With the source team signed in, choose the live version or replace `--live` with

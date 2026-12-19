@@ -24,6 +24,9 @@ fn every_named_operation_sends_its_declared_arguments() {
     let file = temp.path().join("fixture.json");
     std::fs::write(&file, br#"{"name":"wire fixture"}"#).unwrap();
     let path = file.to_str().unwrap();
+    let call = json!({"agent_id":"demo","phone_number_id":"line","to_number":"+12025550123"});
+    let call_file = temp.path().join("call.json");
+    fs::write(&call_file, call.to_string()).unwrap();
     let server = Server::http("127.0.0.1:0").unwrap();
     let api = local(&server);
     let mut seen = HashSet::new();
@@ -77,7 +80,11 @@ fn every_named_operation_sends_its_declared_arguments() {
                 if op.request_types.iter().any(|t| t == "application/json") {
                     assert_eq!(
                         serde_json::from_slice::<Value>(&bytes).unwrap(),
-                        json!({"name":"wire fixture"})
+                        if op.command == "create-phone-call" {
+                            call.clone()
+                        } else {
+                            json!({"name":"wire fixture"})
+                        }
                     );
                 } else if !op.body_fields.is_empty() {
                     let body = String::from_utf8(bytes).unwrap();
@@ -117,7 +124,9 @@ fn every_named_operation_sends_its_declared_arguments() {
             }
             if matches!(
                 op.command.as_str(),
-                "start-campaign"
+                "publish"
+                    | "create-phone-call"
+                    | "start-campaign"
                     | "resume-campaign"
                     | "stop-campaign"
                     | "delete-campaign"
@@ -136,7 +145,12 @@ fn every_named_operation_sends_its_declared_arguments() {
                 args.push(format!("fixture-{}", p.name));
             }
             if op.request_types.iter().any(|t| t == "application/json") {
-                args.extend(["--body".into(), path.to_owned()]);
+                let body = if op.command == "create-phone-call" {
+                    call_file.to_str().unwrap()
+                } else {
+                    path
+                };
+                args.extend(["--body".into(), body.to_owned()]);
             } else {
                 for f in &op.body_fields {
                     args.extend([
@@ -856,13 +870,16 @@ fn publish_summary_is_opt_in_for_json_and_preserves_created() {
         let mut full = short.clone();
         full["config"] = json!({"prompt":"private"});
         let replies = [("POST", "/demo/publish", 200, full.clone())];
-        let output = run_fixture(&["agent", "publish", "demo"], &replies).unwrap();
+        let output = run_fixture(&["agent", "publish", "demo", "--yes"], &replies).unwrap();
         assert_eq!(output.data, full);
         assert!(output.human.contains("v7 (live)") && !output.human.contains("private"));
         assert_eq!(
-            run_fixture(&["agent", "publish", "demo", "--summary"], &replies)
-                .unwrap()
-                .data,
+            run_fixture(
+                &["agent", "publish", "demo", "--summary", "--yes"],
+                &replies
+            )
+            .unwrap()
+            .data,
             short
         );
     }
@@ -1183,3 +1200,5 @@ fn campaign_resume_reports_a_persistent_pause_even_on_http_success() {
     assert_eq!(out.data, data);
     assert!(out.human.contains("fixture"));
 }
+
+mod confirmation;
