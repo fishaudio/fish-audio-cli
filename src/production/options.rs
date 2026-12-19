@@ -111,6 +111,48 @@ impl Payload {
     }
 }
 impl Options {
+    pub(super) fn preview_voice<'a>(&self, voice: Option<&'a str>) -> Option<&'a str> {
+        voice.or_else(|| (!self.reference_audio.is_empty()).then_some("inline-reference"))
+    }
+
+    // Use a positive list. Serializing the payload would include text and reference audio.
+    pub(super) fn add_receipt_settings(&self, data: &mut Value, voice: Option<&str>) {
+        data["voice_id"] = json!(voice.map(crate::sanitize_diagnostic));
+        data["voice_source"] = json!(if voice.is_some() {
+            "voice_id"
+        } else if self.reference_audio.is_empty() {
+            "service_default"
+        } else {
+            "inline"
+        });
+        data["speed"] = json!(self.speed);
+        for (key, value) in [
+            ("volume", json!(self.volume)),
+            ("normalize_loudness", json!(self.normalize_loudness)),
+            ("normalize", json!(self.normalize)),
+            (
+                "language",
+                json!(
+                    self.language
+                        .as_deref()
+                        .map(str::trim)
+                        .map(crate::sanitize_diagnostic)
+                ),
+            ),
+            ("temperature", json!(self.temperature)),
+            ("top_p", json!(self.top_p)),
+            ("chunk_length", json!(self.chunk_length)),
+            ("repetition_penalty", json!(self.repetition_penalty)),
+            ("sample_rate", json!(self.sample_rate)),
+            ("mp3_bitrate", json!(self.mp3_bitrate)),
+            ("opus_bitrate", json!(self.opus_bitrate)),
+        ] {
+            if !value.is_null() {
+                data[key] = value;
+            }
+        }
+    }
+
     pub(super) fn payload(&self, mut fields: Value) -> Result<Payload> {
         let format = self.format;
         if let Some(rate) = self.sample_rate {

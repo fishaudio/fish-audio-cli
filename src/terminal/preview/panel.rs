@@ -1,6 +1,7 @@
 use super::{Phase, State};
 use crate::terminal::{
-    fish::{FISH_ROWS, FISH_WIDTH, fish},
+    file_size,
+    fish::{FISH_ROWS, FISH_WIDTH, fish, reacting},
     fit,
 };
 use std::time::Duration;
@@ -46,11 +47,7 @@ impl Panel {
     }
 
     pub(super) fn local(name: &str, bytes: u64, duration: Option<Duration>, color: bool) -> Self {
-        let size = if bytes >= 1024 * 1024 {
-            format!("{:.1} MiB", bytes as f64 / (1024.0 * 1024.0))
-        } else {
-            format!("{:.1} KiB", bytes as f64 / 1024.0)
-        };
+        let size = file_size(bytes);
         Self {
             title: crate::terminal::one_line(name),
             detail: format!("Local file  ·  {size}"),
@@ -73,9 +70,8 @@ impl Panel {
         elapsed: Duration,
         width: usize,
         height: usize,
-        receipt: Option<&str>,
+        done: bool,
     ) -> Vec<String> {
-        let done = receipt.is_some();
         let ms = elapsed.as_millis() as u64;
         let phase = if done {
             "Played"
@@ -125,7 +121,7 @@ impl Panel {
             let space = width.saturating_sub(text.chars().count() + 2).min(18);
             if space >= 5 && has_wave {
                 text.push_str("  ");
-                text.push_str(&wave(&state.wave(position, space, done)));
+                text.push_str(&wave(&state.wave(position, space, done), false, None));
             }
             vec![fit(&text, width)]
         } else {
@@ -146,11 +142,11 @@ impl Panel {
             );
             let columns = content_width.min(42);
             let bars = if has_wave {
-                self.ink(&wave(&state.wave(position, columns, done)), "36")
+                wave(&state.wave(position, columns, done), self.color, None)
             } else if local {
                 String::new()
             } else {
-                self.ink(&format!("Waiting  {:.1} s", elapsed.as_secs_f64()), "2")
+                self.ink(&format!("Elapsed  {:.1} s", elapsed.as_secs_f64()), "2")
             };
             let timing = if local {
                 clock
@@ -171,55 +167,140 @@ impl Panel {
                     String::new()
                 },
             ];
-            let level = state.current_level(position);
-            let motion = if done {
-                0.0
+            let logo = if done {
+                fish(0, 0.0, self.color)
             } else if has_wave {
-                f64::from(level) / 7.0
+                reacting(ms, self.color, &state.wave(position, 7, false))
             } else {
-                1.0
+                fish(ms, 1.0, self.color)
             };
             let mut rows = vec![String::new()];
             rows.extend(
-                fish(ms, motion, self.color)
-                    .into_iter()
+                logo.into_iter()
                     .zip(metadata)
                     .map(|(art, label)| format!("  {art}   {label}")),
             );
             rows
         };
-        if let Some(receipt) = receipt {
-            if compact {
-                rows.push(fit(&self.title, width));
-            }
-            if !compact && !receipt.is_empty() {
-                rows.push(String::new());
-            }
-            // Keep the individual timings readable in narrow terminals too.
-            let mut row = String::new();
-            for part in receipt.split("  ·  ") {
-                if !row.is_empty() && row.chars().count() + part.len() + 5 > width {
-                    rows.push(self.ink(&fit(&row, width), "2"));
-                    row.clear();
-                }
-                if !row.is_empty() {
-                    row.push_str("  ·  ");
-                }
-                row.push_str(part);
-            }
-            if !row.is_empty() {
-                rows.push(self.ink(&fit(&row, width), "2"));
-            }
+        if compact && done {
+            rows.push(fit(&self.title, width));
         }
         rows
     }
 }
 
-fn timestamp(time: Duration) -> String {
+pub(crate) fn timestamp(time: Duration) -> String {
     let s = time.as_secs();
     format!("{}:{:02}.{}", s / 60, s % 60, time.subsec_millis() / 100)
 }
 
-fn wave(values: &[u8]) -> String {
-    values.iter().map(|&v| WAVE[v as usize]).collect()
+fn wave(values: &[u8], color: bool, cursor: Option<usize>) -> String {
+    paint_wave(values.iter().map(|&v| WAVE[v as usize]), color, cursor)
+}
+
+fn paint_wave(
+    cells: impl ExactSizeIterator<Item = char>,
+    color: bool,
+    cursor: Option<usize>,
+) -> String {
+    use std::fmt::Write as _;
+    // The logo can be bright. Small waveform dots need midtones on both light and dark backgrounds.
+    const WAVE_COLORS: [u8; 8] = [30, 31, 32, 33, 68, 63, 99, 134];
+    let mut row = String::new();
+    let mut last = None;
+    let width = cells.len();
+    for (i, glyph) in cells.enumerate() {
+        if cursor == Some(i) {
+            // The same terminal foreground marks the current track and the playhead.
+            row.push_str(if color { "\x1b[0;1m┃\x1b[0m" } else { "┃" });
+            last = None;
+            continue;
+        }
+        let ink = match cursor {
+            Some(pos) if i > pos => 67,
+            _ => WAVE_COLORS[i * WAVE_COLORS.len() / width],
+        };
+        if color && last != Some(ink) {
+            let _ = write!(row, "\x1b[38;5;{ink}m");
+            last = Some(ink);
+        }
+        row.push(glyph);
+    }
+    if last.is_some() {
+        row.push_str("\x1b[0m");
+    }
+    row
+}
+
+// Two peak samples per cell, mirrored about the center line. Short terminals keep
+// the single-row meter used during streaming.
+pub(crate) fn compare_wave(
+    levels: &[u8],
+    color: bool,
+    cursor: Option<usize>,
+    expanded: bool,
+) -> Vec<String> {
+    if !expanded {
+        return vec![wave(levels, color, cursor)];
+    }
+    const DOTS: [[u32; 4]; 2] = [[1, 2, 4, 64], [8, 16, 32, 128]];
+    (0..3)
+        .map(|row| {
+            let cells = levels.as_chunks::<2>().0.iter().map(|pair| {
+                let mut dots = 0;
+                for (side, &level) in pair.iter().enumerate() {
+                    let amplitude = [0, 1, 1, 2, 2, 3, 4, 6][level as usize];
+                    for (dy, bit) in DOTS[side].iter().enumerate() {
+                        let y = row * 4 + dy;
+                        if (6 - amplitude..6 + amplitude).contains(&y) || y == 6 {
+                            dots |= bit;
+                        }
+                    }
+                }
+                // Some fonts draw a faint grid even for the blank Braille character.
+                if dots == 0 {
+                    ' '
+                } else {
+                    char::from_u32(0x2800 + dots).unwrap()
+                }
+            });
+            paint_wave(cells, color, cursor)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn silent_regions_leave_only_the_center_line_and_a_synchronized_playhead() {
+        for i in 0..12 {
+            let lines = compare_wave(&[0; 24], false, Some(i), true);
+            assert_eq!(lines.len(), 3);
+            for (row, line) in lines.iter().enumerate() {
+                assert_eq!(line.chars().count(), 12);
+                for (col, ch) in line.chars().enumerate() {
+                    assert_eq!(
+                        ch,
+                        if col == i {
+                            '┃'
+                        } else if row == 1 {
+                            '⠤'
+                        } else {
+                            ' '
+                        }
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn playhead_uses_the_terminal_foreground_and_resets_its_style() {
+        for row in compare_wave(&[7; 16], true, Some(3), true) {
+            assert!(row.contains("\x1b[0;1m┃\x1b[0m"));
+            assert!(!row.contains("\x1b[38;5;220m"));
+        }
+    }
 }

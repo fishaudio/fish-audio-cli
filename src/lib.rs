@@ -43,6 +43,8 @@ use std::{
   fa agent call start --help            Place an outbound call
   fa tts --help                         Synthesize, stream, play or export audio
   fa play hello.mp3                     Listen to a local audio file offline
+  fa play a.wav --compare b.wav         Switch between two local takes with A and B
+  fa doctor audio --play                Test local playback with a short chime
   fa asr --help                         Transcribe recordings or live input
   fa duplex converse --help             Exchange caller audio and reply text
   fa api list --json                    Discover OpenAPI operations
@@ -105,16 +107,29 @@ enum Command {
     /// Generate, stream and play speech using team API credit
     Tts(Box<production::Tts>),
 
-    /// Play a local audio file offline
+    /// Play a local audio file or compare two takes offline
     #[command(after_help = "Examples:
   fa play hello.mp3
   fa play \"voice samples/narration.wav\"
+  fa play a.wav --compare b.wav
 
 In a terminal, the Fish Audio preview shows the waveform and playback time.
+Comparison starts with A. A/B restarts either take. Space stops or replays.
+Enter picks the current file. Esc or Q exits without picking. Ctrl-C cancels.
+Comparison requires an interactive terminal without --json. No uploads or synthesis.
 Playback uses your default audio output. Press Ctrl-C to stop.")]
     Play {
         /// Path to an audio file, such as an MP3 or WAV
         file: std::path::PathBuf,
+        /// Compare with another file (interactive only)
+        #[arg(long, value_name = "FILE_B")]
+        compare: Option<std::path::PathBuf>,
+    },
+
+    /// Diagnose local playback offline without signing in
+    Doctor {
+        #[command(subcommand)]
+        action: media::Doctor,
     },
 
     /// Sign in to Fish Audio and manage the local session
@@ -218,6 +233,12 @@ enum Api {
     },
 }
 
+#[derive(Debug, Default)]
+struct FailureDetails {
+    issues: Vec<auth::ValidationIssue>,
+    retry_after: Option<String>,
+}
+
 #[derive(Debug)]
 struct Failure(
     &'static str,
@@ -226,7 +247,7 @@ struct Failure(
     Option<u16>,
     Option<String>,
     Option<String>,
-    Vec<auth::ValidationIssue>,
+    FailureDetails,
 );
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -242,7 +263,7 @@ fn failure(code: &'static str, exit: u8, message: &str) -> anyhow::Error {
         None,
         None,
         None,
-        Vec::new()
+        FailureDetails::default()
     ))
 }
 
@@ -261,7 +282,7 @@ pub(crate) fn failure_with_meta(
         status,
         request_id,
         upstream_code,
-        Vec::new()
+        FailureDetails::default()
     ))
 }
 
@@ -391,6 +412,7 @@ pub fn run() -> ExitCode {
             Command::Licenses
                 | Command::Update(_)
                 | Command::Play { .. }
+                | Command::Doctor { .. }
                 | Command::Auth {
                     action: Auth::Login { .. } | Auth::Logout
                 }
@@ -425,7 +447,15 @@ pub fn run() -> ExitCode {
         Command::Audio { action } => audio::execute(action, cli.json).map(Some),
         Command::Voice { action } => voice::execute(action, cli.json).map(Some),
         Command::Tts(args) => production::tts(*args, cli.json),
-        Command::Play { file } => media::play_local(&file, cli.json),
+        Command::Play {
+            file,
+            compare: Some(other),
+        } => media::compare(&file, &other, cli.json),
+        Command::Play {
+            file,
+            compare: None,
+        } => media::play_local(&file, cli.json),
+        Command::Doctor { action } => action.execute().map(Some),
         Command::Api { action } => catalog::execute(action).map(Some),
         Command::Licenses => {
             let license = include_str!("../LICENSE");
@@ -474,7 +504,7 @@ pub fn run() -> ExitCode {
 fn format_failure(error: &anyhow::Error, json_errors: bool) -> (u8, String) {
     let failure = error.downcast_ref::<Failure>();
     let exit = failure.map_or(1, |e| e.1);
-    let issues = failure.map_or(&[][..], |e| e.6.as_slice());
+    let issues = failure.map_or(&[][..], |e| e.6.issues.as_slice());
     if json_errors {
         let mut err = json!({
             "code": failure.map_or("cli_error", |e| e.0),
@@ -487,6 +517,10 @@ fn format_failure(error: &anyhow::Error, json_errors: bool) -> (u8, String) {
         }
         if let Some(code) = failure.and_then(|e| e.5.as_ref()) {
             err["upstream_code"] = json!(code);
+        }
+        if let Some(delay) = failure.and_then(|e| e.6.retry_after.as_ref()) {
+            // Retry-After can be a delay or an HTTP date. It is not permission to replay a write.
+            err["retry_after"] = json!(delay);
         }
         if !issues.is_empty() {
             err["errors"] = json!(issues);

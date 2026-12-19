@@ -1,6 +1,7 @@
 mod panel;
 use crate::terminal::{Animation, color_enabled};
 use panel::Panel;
+pub(crate) use panel::{compare_wave, timestamp};
 use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
@@ -107,14 +108,6 @@ impl State {
         }
     }
 
-    fn current_level(&self, position: u64) -> u8 {
-        self.levels
-            .iter()
-            .rev()
-            .find(|(bin, _)| *bin <= position / BUCKET_MS)
-            .map_or(0, |v| v.1)
-    }
-
     fn wave(&self, position: u64, columns: usize, done: bool) -> Vec<u8> {
         if done {
             let count = columns.min(self.overview.len());
@@ -136,6 +129,51 @@ impl State {
     }
 }
 
+/// Accumulate a bounded overview while decoding local tracks in short slices.
+/// This lets long recordings begin playing before the waveform is complete.
+#[derive(Default)]
+pub(crate) struct FileWave(State);
+
+impl FileWave {
+    pub(crate) fn push(&mut self, frame: (Duration, u8)) {
+        self.0.push(0, frame);
+    }
+
+    pub(crate) fn duration(&self) -> Duration {
+        self.0.duration
+    }
+
+    fn bin(&self, time: Duration) -> usize {
+        ((time.as_millis() as u64 / BUCKET_MS) >> self.0.merges) as usize
+    }
+
+    pub(crate) fn trail(&self, position: Duration) -> [u8; 7] {
+        std::array::from_fn(|i| {
+            position
+                .checked_sub(Duration::from_millis((6 - i as u64) * BUCKET_MS))
+                .and_then(|t| self.0.overview.get(self.bin(t)))
+                .copied()
+                .unwrap_or(0)
+        })
+    }
+
+    pub(crate) fn columns(&self, duration: Duration, width: usize) -> Vec<u8> {
+        let bins = &self.0.overview;
+        let count = self.bin(duration.saturating_sub(Duration::from_nanos(1))) + 1;
+        (0..width)
+            .map(|i| {
+                let start = ((i as u128 * count as u128) / width as u128) as usize;
+                let end = (((i + 1) as u128 * count as u128) / width as u128) as usize;
+                let end = end.max(start + 1).min(bins.len());
+                bins.get(start..end)
+                    .and_then(|part| part.iter().max())
+                    .copied()
+                    .unwrap_or(0)
+            })
+            .collect()
+    }
+}
+
 pub(crate) struct Preview {
     state: Arc<Mutex<State>>,
     animation: Animation,
@@ -152,8 +190,8 @@ impl Preview {
         let panel = Panel::new(model, latency, voice, color);
         let state = Arc::new(Mutex::new(State::default()));
         let shared = Arc::clone(&state);
-        let animation = Animation::open(started, move |elapsed, width, height, receipt| {
-            panel.rows(&shared.lock().unwrap(), elapsed, width, height, receipt)
+        let animation = Animation::open(started, move |elapsed, width, height, done| {
+            panel.rows(&shared.lock().unwrap(), elapsed, width, height, done)
         })?;
         Some(Self { state, animation })
     }
@@ -164,8 +202,8 @@ impl Preview {
         self.state.lock().unwrap().push(ttfa, level);
     }
 
-    pub(crate) fn complete(self, receipt: String) -> bool {
-        self.animation.complete(receipt)
+    pub(crate) fn complete(self) -> bool {
+        self.animation.complete()
     }
 }
 
@@ -177,7 +215,7 @@ pub(crate) fn local_file(
 ) -> Option<Animation> {
     let panel = Panel::local(name, bytes, duration, color_enabled());
     let mut state = State::default();
-    Animation::open(Instant::now(), move |elapsed, width, height, receipt| {
+    Animation::open(Instant::now(), move |elapsed, width, height, done| {
         // Decode only the visible portion. Long files should start immediately.
         let horizon = elapsed + Duration::from_millis(BUCKET_MS);
         for _ in 0..128 {
@@ -189,7 +227,7 @@ pub(crate) fn local_file(
             };
             state.push(0, level);
         }
-        panel.rows(&state, elapsed, width, height, receipt)
+        panel.rows(&state, elapsed, width, height, done)
     })
 }
 
@@ -205,7 +243,7 @@ mod tests {
         let mut state = State::default();
         state.push(0, (Duration::from_millis(64), 7));
         let elapsed = Duration::from_millis(1250);
-        let full = panel.rows(&state, elapsed, 72, 24, None);
+        let full = panel.rows(&state, elapsed, 72, 24, false);
         assert!(full[0].is_empty());
         assert!(full.iter().all(|s| !s.contains('\n') && s.width() <= 72));
         let text = full.join("\n");
@@ -215,15 +253,15 @@ mod tests {
                 && text.contains("0:01.2 / 0:05.0")
         );
         assert!(!text.contains("TTFA") && !text.contains("Voice"));
-        let compact = panel.rows(&state, elapsed, 30, 9, None);
+        let compact = panel.rows(&state, elapsed, 30, 9, false);
         assert_eq!(compact.len(), 1);
         assert!(compact[0].starts_with("Playing  0:01.2 / 0:05.0"));
-        let done = panel.rows(&state, elapsed, 80, 24, Some("")).join("\n");
+        let done = panel.rows(&state, elapsed, 80, 24, true).join("\n");
         assert!(
             done.contains("Played") && done.contains("0:05.0 / 0:05.0") && !done.contains("Ctrl-C")
         );
         let unknown = Panel::local("clip", 32, None, false);
-        let compact = unknown.rows(&State::default(), elapsed, 30, 9, None);
+        let compact = unknown.rows(&State::default(), elapsed, 30, 9, false);
         assert_eq!(compact, ["Playing  0:01.2"]);
     }
 
@@ -252,48 +290,54 @@ mod tests {
         let now = Duration::from_millis(1650);
         assert!(
             panel
-                .rows(&state, now, 80, 24, None)
+                .rows(&state, now, 80, 24, false)
                 .join("\n")
                 .contains("Preparing")
         );
         state.phase = Phase::Request;
         assert!(
             panel
-                .rows(&state, now, 80, 24, None)
+                .rows(&state, now, 80, 24, false)
                 .join("\n")
                 .contains("Waiting for audio")
         );
         for peak in [1, 4, 0, 7, 1] {
             state.push(1300, (Duration::from_millis(64), peak));
         }
-        let note = "Prep 100 ms  ·  Ticket 300 ms  ·  First byte 898 ms  ·  Buffer 2 ms";
         for width in [8, 28, 54, 72, 120] {
-            let rows = panel.rows(&state, now, width, 24, Some(note));
+            let rows = panel.rows(&state, now, width, 24, true);
             assert!(
                 rows.iter()
                     .all(|s| s.chars().count() <= width && !s.contains(['\x1b', '\n']))
             );
+            let text = rows.join("\n");
+            assert!(
+                !text.contains("Prep ")
+                    && !text.contains("First byte")
+                    && !text.contains("Buffer ")
+            );
             if width >= 28 {
-                let text = rows.join("\n");
-                assert!(
-                    text.contains("TTFA 1300 ms")
-                        && text.contains("Ticket 300 ms")
-                        && text.contains("Buffer 2 ms")
-                );
+                assert!(text.contains("TTFA 1300 ms"));
             }
         }
-        for receipt in [None, Some(note)] {
-            assert!(panel.rows(&state, now, 80, 24, receipt)[0].is_empty());
+        for done in [false, true] {
+            assert!(panel.rows(&state, now, 80, 24, done)[0].is_empty());
         }
         for (width, height) in [(28, 24), (80, 10)] {
-            let compact = panel.rows(&state, now, width, height, None);
+            let compact = panel.rows(&state, now, width, height, false);
             assert_eq!(compact.len(), 1);
             assert!(!compact[0].is_empty());
+            let done = panel.rows(&state, now, width, height, true);
+            assert_eq!(done.len(), 2);
+            assert_eq!(done[1], "s3-pro  /  balanced");
         }
-        let full = panel.rows(&state, now, 80, 24, Some(note)).join("\n");
+        let rows = panel.rows(&state, now, 80, 24, true);
+        assert_eq!(rows.len(), super::super::fish::FISH_ROWS + 1);
+        let full = rows.join("\n");
+        assert!(full.contains("TTFA 1300 ms  ·  Audio 0.3 s"));
         assert!(full.contains("Fish Audio") && full.contains("Played") && full.contains("█"));
-        let active = panel.rows(&state, now, 80, 24, None).join("\n");
-        assert!(active.contains("Playing") && !active.contains(note));
+        let active = panel.rows(&state, now, 80, 24, false).join("\n");
+        assert!(active.contains("Playing"));
     }
 
     #[test]

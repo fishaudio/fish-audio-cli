@@ -21,6 +21,7 @@ fn both_names_share_the_same_interface() {
         vec!["auth", "--help"],
         vec!["tts", "--help"],
         vec!["play", "--help"],
+        vec!["doctor", "audio", "--help"],
         vec!["tts", "models", "--help"],
         vec!["asr", "models", "--help"],
         vec!["model", "create", "--help"],
@@ -1066,4 +1067,35 @@ fn agent_confirmation_cannot_be_bypassed_by_generic_flags_or_api_call() {
         let err: Value = serde_json::from_slice(&result.stderr).unwrap();
         assert_eq!(err["error"]["code"], code, "{args:?}");
     }
+}
+
+#[test]
+fn offline_audio_commands_fail_before_playback_without_an_interactive_terminal() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("broken.wav"), b"not audio").unwrap();
+    for (args, code) in [
+        (
+            vec!["play", "a.wav", "--compare", "b.wav"],
+            "interactive_required",
+        ),
+        (
+            vec!["doctor", "audio", "broken.wav", "--play"],
+            "decode_failed",
+        ),
+        (vec!["doctor", "audio", "missing.wav"], "invalid_input"),
+    ] {
+        let output = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .current_dir(dir.path())
+            .env_remove("FISH_API_KEY")
+            .env("FISHAUDIO_CONFIG_DIR", dir.path().join("config"))
+            .arg("--json")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(output.stdout.is_empty());
+        let error: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(error["error"]["code"], code);
+    }
+    assert!(!dir.path().join("config").exists());
 }

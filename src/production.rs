@@ -37,6 +37,7 @@ use std::{
 
 By default fa tts plays speech as it arrives. Use -o FILE to save; add --play for listening. For CI use --use-api-key (FISH_API_KEY); --json prints a receipt, -o - writes audio. Ctrl-C cancels with exit 130. MP3, WAV and PCM stream natively on macOS and Windows; Opus playback uses ffplay.
 For live input, press Return after each line. End input with Ctrl-D (Windows: Ctrl-Z then Return).
+JSON receipts show the requested voice_id, voice_source, speed and other explicit settings. Null means unspecified. References and scripts are not copied into the settings. If synthesis is unconfirmed, check team usage before retrying, even when the server returns Retry-After.
 For timestamped modes read timing.segments in seconds from the start. MP3 stdout streams immediately; other stdout formats are validated before emission. A named output becomes visible only after success."
 )]
 pub(crate) struct Tts {
@@ -301,17 +302,28 @@ struct Synthesis {
     timing: Option<timed::Report>,
 }
 
-impl Synthesis {
-    fn first_audio_breakdown(&self) -> Option<String> {
-        let s = &self.stream;
-        let ttfa = s.ttfa_ms?;
-        let local = s.setup_ms;
-        let buffer = ttfa.saturating_sub(s.setup_ms + s.first_byte_ms);
-        let mut parts = vec![format!("Prep {local} ms")];
-        parts.push(format!("First byte {} ms", s.first_byte_ms));
-        parts.push(format!("Buffer {buffer} ms"));
-        Some(parts.join("  ·  "))
+// Receiving a rate limit or losing the response does not make a paid POST safe to replay.
+// Keep known headers, but never copy the upstream response body into this diagnostic.
+fn synthesis_error(mut err: anyhow::Error) -> anyhow::Error {
+    if let Some(f) = err.downcast_mut::<crate::Failure>()
+        && (f.1 == 5 || f.3 == Some(408))
+    {
+        f.0 = "synthesis_unconfirmed";
+        f.1 = 1;
+        f.2 = match f.3 {
+            Some(429) => "Synthesis rate limited (HTTP 429). ".into(),
+            Some(status) => format!("Synthesis failed (HTTP {status}). "),
+            None => String::new(),
+        };
+        f.2.push_str("The synthesis result is unknown. Check team usage before trying again.");
+        if let Some(delay) = &f.6.retry_after {
+            f.2.push_str(&format!(" Retry-After: {delay}."));
+        }
+        if let Some(id) = &f.4 {
+            f.2.push_str(&format!(" Request ID {id}."));
+        }
     }
+    err
 }
 
 fn generate(
@@ -363,20 +375,7 @@ fn generate(
                 .send(),
             "Synthesis",
         )
-        .map_err(|err| {
-            if err
-                .downcast_ref::<crate::Failure>()
-                .is_some_and(|e| e.1 == 5)
-            {
-                failure(
-                    "synthesis_unconfirmed",
-                    1,
-                    "The synthesis result is unknown. Check team usage before trying again.",
-                )
-            } else {
-                err
-            }
-        })?;
+        .map_err(synthesis_error)?;
         let response_headers_ms = started.elapsed().as_millis() as u64;
         output.phase(preview::Phase::Reading);
         (
@@ -385,19 +384,17 @@ fn generate(
             None,
         )
     };
-    let mut stats = Synthesis {
+    let panel = output.preview.take();
+    output.finish(args.output.as_deref())?;
+    let receipt_rendered =
+        stream.ttfa_ms.is_some() && panel.is_some_and(preview::Preview::complete);
+    Ok(Synthesis {
         stream,
         ticket_ms,
         response_headers_ms,
-        receipt_rendered: false,
+        receipt_rendered,
         timing,
-    };
-    let panel = output.preview.take();
-    output.finish(args.output.as_deref())?;
-    if let (Some(panel), Some(timings)) = (panel, stats.first_audio_breakdown()) {
-        stats.receipt_rendered = panel.complete(timings);
-    }
-    Ok(stats)
+    })
 }
 
 fn check_subtitle_output(path: &Path) -> Result<()> {
@@ -493,10 +490,11 @@ pub(crate) fn tts(mut args: Tts, json_output: bool) -> Result<Option<Output>> {
     }
     let stats = &synthesis.stream;
     let bytes = stats.bytes;
+    let size = crate::terminal::file_size(bytes);
     let played = args.play || args.output.is_none();
     let message = match &args.output {
-        Some(path) => format!("Saved {} ({bytes} bytes)", path.display()),
-        None => format!("Played preview ({bytes} bytes)"),
+        Some(path) => format!("Saved {} ({size})", path.display()),
+        None => format!("Played preview ({size})"),
     };
     let panel_visible = synthesis.receipt_rendered && io::stdout().is_terminal();
     if panel_visible
@@ -510,8 +508,8 @@ pub(crate) fn tts(mut args: Tts, json_output: bool) -> Result<Option<Output>> {
     let mut message = message;
     if !panel_visible {
         message.push_str(&format!(" · {} · {}", args.model, args.latency));
-        if let (Some(ms), Some(timings)) = (stats.ttfa_ms, synthesis.first_audio_breakdown()) {
-            message.push_str(&format!(" · TTFA {ms} ms\n{timings}"));
+        if let Some(ms) = stats.ttfa_ms {
+            message.push_str(&format!(" · TTFA {ms} ms"));
         }
     }
     let mut data = json!({
@@ -521,6 +519,8 @@ pub(crate) fn tts(mut args: Tts, json_output: bool) -> Result<Option<Output>> {
         "setup_ms":stats.setup_ms, "ttfa_ms":stats.ttfa_ms, "first_byte_ms":stats.first_byte_ms,
         "first_frame_ms":if args.options.format==options::Format::Mp3 {Some(stats.first_frame_ms)} else {None}, "receive_ms":stats.receive_ms
     });
+    args.options
+        .add_receipt_settings(&mut data, args.voice.as_deref());
     if let Some(srt) = &args.srt {
         data["srt"] = json!(srt);
         message.push_str(&format!("\nSaved SRT: {}", srt.display()));

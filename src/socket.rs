@@ -1,4 +1,4 @@
-use crate::{auth, failure_with_meta};
+use crate::auth;
 use anyhow::{Context, Result};
 use reqwest_websocket::{RequestBuilderExt, WebSocket};
 use std::time::Duration;
@@ -81,14 +81,7 @@ pub(crate) async fn connect(
         if let Some(id) = &meta.request_id {
             message.push_str(&format!(" Request ID {id}."));
         }
-        return Err(failure_with_meta(
-            code,
-            exit,
-            message,
-            Some(status.as_u16()),
-            meta.request_id,
-            meta.upstream_code,
-        ));
+        return Err(meta.failure(code, exit, message, status.as_u16(), Vec::new()));
     }
     let socket = response
         .into_websocket()
