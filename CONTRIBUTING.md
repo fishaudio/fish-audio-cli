@@ -109,6 +109,13 @@ For initial setup:
 
 ## Check a published release
 
+Each package repository publishes `updates/fishaudio/latest.json` in the same
+commit as its formula or signed APT index. The distribution job checks the
+version, target coverage and release digests before updating the file. Confirm
+`fa update --check --json` reports the correct channel on each package install.
+An unavailable or mismatched feed should never direct a managed installation
+to a standalone binary.
+
 Run [Verify release installation](.github/workflows/verify-install.yml) from Actions on `main`. It exercises both commands, upgrade and removal in temporary directories. For a public release it compares the installers served by fish.audio with GitHub assets and uses anonymous downloads. For a restricted release it serves authenticated downloads on loopback. The macOS job installs the release using a temporary Homebrew tap.
 
 Maintainers can also select the APT signing check. It uses the protected distribution environment to sign a temporary index and install the package on the runner. These checks do not push to the package repositories.

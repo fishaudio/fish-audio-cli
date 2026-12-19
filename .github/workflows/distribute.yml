@@ -114,6 +114,8 @@ jobs:
         env:
           APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
         run: bash scripts/publish_apt.sh "$TAG" channel
+      - name: Publish update metadata with the matching package index
+        run: python3 scripts/channel_feed.py channel "$CHANNEL" "$TAG" "dist/download/$TAG/SHA256SUMS"
       - name: Commit changed files to the package repository
         working-directory: channel
         env:

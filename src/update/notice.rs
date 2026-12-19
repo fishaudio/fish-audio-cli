@@ -1,7 +1,7 @@
 //! Best-effort release checks. The foreground only reads local state, reserves
 //! a refresh, or claims a single notice. Only a detached worker uses the network.
 use super::{
-    BUILD_TARGET, CURRENT_VERSION, ReleaseBase, SemVer, fetch_latest_version, package_upgrade,
+    BUILD_TARGET, CURRENT_VERSION, Channel, ReleaseBase, SemVer, fetch_latest_version, policy,
     resolve_install_paths,
 };
 use anyhow::{Context, Result, ensure};
@@ -115,6 +115,8 @@ impl Cache {
             .chain_update([0])
             .chain_update(program.as_os_str().as_encoded_bytes())
             .chain_update([0])
+            .chain_update(base.channel.base_url())
+            .chain_update([0])
             .chain_update(&base.url)
             .finalize();
         let file = dir.join(format!("{key:x}.json"));
@@ -157,7 +159,6 @@ pub(crate) fn after_success() {
         && io::stderr().is_terminal()
         && env::var_os("CI").is_none()
         && env::var_os("TERM").is_none_or(|v| v != "dumb")
-        && env::var_os("FISHAUDIO_UPDATE_CHECK").is_some_and(|v| v == "1")
     {
         let _ = consider();
     }
@@ -166,7 +167,11 @@ pub(crate) fn after_success() {
 fn consider() -> Result<()> {
     let current = SemVer::parse(CURRENT_VERSION)?;
     let program = resolve_install_paths(&env::current_exe()?)?.program;
-    let base = ReleaseBase::resolve(None)?;
+    let channel = Channel::detect(&program);
+    if !policy::enabled(&program, channel)? {
+        return Ok(());
+    }
+    let base = ReleaseBase::resolve(None, channel)?;
     let dir = cache_dir()?;
     let cache = Cache::try_open(&dir, &program, &base)?;
     let mut state = cache.read();
@@ -174,7 +179,7 @@ fn consider() -> Result<()> {
         Action::Skip => (),
         Action::Notify(latest) => {
             cache.write(&state)?;
-            let command = package_upgrade(&program).unwrap_or("fa update");
+            let command = channel.upgrade_command().unwrap_or("fa update");
             writeln!(
                 io::stderr().lock(),
                 "Fish Audio CLI {current} → {latest} available. Run `{command}`."
@@ -244,7 +249,7 @@ pub(crate) fn run_worker(argv: &[OsString]) -> bool {
 fn refresh() -> Result<()> {
     let attempted_at: u64 = env::var(RESERVATION)?.parse()?;
     let program = resolve_install_paths(&env::current_exe()?)?.program;
-    let base = ReleaseBase::resolve(None)?;
+    let base = ReleaseBase::resolve(None, Channel::detect(&program))?;
     // A foreground reader can briefly take the lock between reservation and
     // launch. Only the worker may wait for it, and only for a bounded time.
     let dir = env::current_dir()?;
@@ -311,8 +316,8 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("cache");
         let bin = Path::new("bin/fishaudio");
-        let feed = ReleaseBase::resolve(Some("https://one.example")).unwrap();
-        let other = ReleaseBase::resolve(Some("https://two.example")).unwrap();
+        let feed = ReleaseBase::resolve(Some("https://one.example"), Channel::Standalone).unwrap();
+        let other = ReleaseBase::resolve(Some("https://two.example"), Channel::Standalone).unwrap();
         let cache = Cache::try_open(&dir, bin, &feed).unwrap();
         assert!(Cache::try_open(&dir, bin, &feed).is_err());
         cache

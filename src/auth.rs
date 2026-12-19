@@ -14,6 +14,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use storage::Session;
+pub(crate) use storage::ensure_private_dir;
 use tiny_http::{Header, Method, Server};
 use url::Url;
 

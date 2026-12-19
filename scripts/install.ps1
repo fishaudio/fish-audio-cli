@@ -39,6 +39,15 @@ $BaseUrl = $BaseUrl.TrimEnd("/")
 $BinDir = Join-Path $Root "bin"
 $ProgramPath = Join-Path $BinDir "fishaudio.exe"
 $AliasPath = Join-Path $BinDir "fa.exe"
+$NoticeMarker = Join-Path $BinDir ".fishaudio-notify"
+
+function Remove-NoticeMarker {
+    $marker = Get-Item -LiteralPath $NoticeMarker -Force -ErrorAction SilentlyContinue
+    if ($marker -is [System.IO.FileInfo] -and $marker.Length -eq 0 -and
+        -not ($marker.Attributes -band [System.IO.FileAttributes]::ReparsePoint)) {
+        Remove-Item -LiteralPath $NoticeMarker -Force
+    }
+}
 
 function Normalize-Version {
     param([string]$Raw)
@@ -72,6 +81,7 @@ function Assert-NoForeignAlias {
 
 if ($Uninstall) {
     Assert-NoForeignAlias
+    Remove-NoticeMarker
     if (Test-Path -LiteralPath $AliasPath) {
         Remove-Item -LiteralPath $AliasPath -Force
     }
@@ -142,6 +152,9 @@ function Parse-Sha256Sums {
 }
 
 Assert-NoForeignAlias
+
+$PinnedOrMirror = -not [string]::IsNullOrWhiteSpace($Version) -or $BaseUrl -ne $DefaultBaseUrl
+$Fresh = -not (Test-Path -LiteralPath $ProgramPath) -and -not (Test-Path -LiteralPath $AliasPath)
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
     $Version = Resolve-LatestVersion
@@ -235,6 +248,16 @@ try {
     }
 
     Write-Host "Installed $VersionOutput to $ProgramPath (alias: $AliasPath)"
+    if ($PinnedOrMirror) {
+        Remove-NoticeMarker
+    } elseif ($Fresh -and -not (Test-Path -LiteralPath $NoticeMarker)) {
+        try {
+            [System.IO.File]::Open($NoticeMarker, [System.IO.FileMode]::CreateNew).Dispose()
+            Write-Host "New installs check GitHub daily after interactive online commands. No automatic installs. To disable, run fa update policy off."
+        } catch {
+            Write-Warning "Update notices could not be enabled. Run fa update policy to inspect the setting."
+        }
+    }
 } finally {
     Remove-Item -LiteralPath $TempDir -Recurse -Force -ErrorAction SilentlyContinue
 }

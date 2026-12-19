@@ -34,9 +34,23 @@ const MAX_CHECKSUMS_BYTES: u64 = 1024 * 1024;
 const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_BINARY_BYTES: u64 = 128 * 1024 * 1024;
 pub(crate) mod notice;
+mod policy;
+use policy::{Action, Channel};
 
 #[derive(ClapArgs, Debug)]
+#[command(
+    args_conflicts_with_subcommands = true,
+    after_help = "Examples:
+  fa update --check         Check this installation's channel without installing
+  fa update policy          Show the effective notification setting
+  fa update policy off      Turn off background checks
+  fa update                 Install the latest stable release (standalone only)
+
+Background checks never install software. Use your package manager to upgrade Homebrew or APT installations."
+)]
 pub(crate) struct Args {
+    #[command(subcommand)]
+    action: Option<Action>,
     /// Only check whether a newer release is available without modifying files
     #[arg(long)]
     pub(crate) check: bool,
@@ -49,7 +63,7 @@ pub(crate) struct Args {
     /// Accept the update non-interactively (useful in scripts and CI)
     #[arg(short = 'y', long)]
     pub(crate) yes: bool,
-    /// Override the release feed base URL (defaults to FISHAUDIO_RELEASE_BASE_URL or GitHub Releases)
+    /// Override this installation's metadata source (defaults to FISHAUDIO_RELEASE_BASE_URL or the official channel)
     #[arg(long, value_name = "URL")]
     pub(crate) base_url: Option<String>,
 }
@@ -156,16 +170,17 @@ fn compare_prerelease(a: &str, b: &str) -> Ordering {
 struct ReleaseBase {
     url: String,
     is_default_github: bool,
+    channel: Channel,
 }
 
 impl ReleaseBase {
-    fn resolve(arg: Option<&str>) -> Result<Self> {
+    fn resolve(arg: Option<&str>, channel: Channel) -> Result<Self> {
         let env_val = std::env::var("FISHAUDIO_RELEASE_BASE_URL").ok();
         let raw = arg
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .or_else(|| env_val.as_deref().map(str::trim).filter(|s| !s.is_empty()))
-            .unwrap_or(DEFAULT_RELEASE_BASE_URL);
+            .unwrap_or_else(|| channel.base_url());
         let trimmed = raw.trim_end_matches('/');
         let parsed = Url::parse(trimmed).map_err(|e| {
             failure(
@@ -177,7 +192,9 @@ impl ReleaseBase {
         validate_release_url(&parsed)?;
         Ok(Self {
             url: trimmed.to_string(),
-            is_default_github: trimmed == DEFAULT_RELEASE_BASE_URL,
+            is_default_github: channel == Channel::Standalone
+                && trimmed == DEFAULT_RELEASE_BASE_URL,
+            channel,
         })
     }
 
@@ -281,6 +298,23 @@ fn parse_version_from_location(location: &str) -> Result<SemVer> {
 
 fn fetch_latest_version(base: &ReleaseBase, timeout: Duration) -> Result<SemVer> {
     let client = http_client(timeout, Policy::limited(5))?;
+    if base.channel != Channel::Standalone {
+        // Only advertise a version published to this manager for this CPU.
+        let response = client
+            .get(format!("{}/latest.json", base.url))
+            .send()
+            .map_err(|_| failure("network_error", 5, "Cannot reach the package update feed."))?;
+        if !response.status().is_success() {
+            return Err(release_unavailable_err(
+                &base.url,
+                Some(response.status().as_u16()),
+                "Cannot verify the package version.",
+            ));
+        }
+        return base
+            .channel
+            .package_version(&read_capped_text(response, 16384)?, BUILD_TARGET);
+    }
     let no_redirect = http_client(timeout, Policy::none())?;
 
     if base.is_default_github {
@@ -932,25 +966,17 @@ fn install_staged_binary(binary_bytes: &[u8], paths: &InstallPaths) -> Result<St
     Ok(version_line)
 }
 
-fn package_upgrade(program: &Path) -> Option<&'static str> {
-    let prefix = program.parent()?.parent()?;
-    if prefix.join("share/fishaudio/homebrew").is_file() {
-        Some("brew upgrade fishaudio/tap/fishaudio")
-    } else if prefix.join("share/fishaudio/apt").is_file() {
-        Some("sudo apt update && sudo apt install --only-upgrade fishaudio")
-    } else {
-        None
-    }
-}
-
 pub(crate) fn execute(args: Args, _json_mode: bool) -> Result<Output> {
     let _ = args.yes;
-    let base = ReleaseBase::resolve(args.base_url.as_deref())?;
     let current = SemVer::parse(CURRENT_VERSION)?;
     let current_exe =
         std::env::current_exe().context("Cannot determine the current executable path.")?;
     let paths = resolve_install_paths(&current_exe)?;
-    let upgrade = package_upgrade(&paths.program);
+    let channel = Channel::detect(&paths.program);
+    if let Some(Action::Policy { mode }) = args.action {
+        return policy::execute(&paths.program, channel, mode);
+    }
+    let upgrade = channel.upgrade_command();
     if !args.check
         && let Some(command) = upgrade
     {
@@ -961,19 +987,29 @@ pub(crate) fn execute(args: Args, _json_mode: bool) -> Result<Output> {
         ));
     }
 
+    let base = ReleaseBase::resolve(args.base_url.as_deref(), channel)?;
     let target_version = match args.version.as_deref() {
         Some(raw) => SemVer::parse(raw).map_err(|e| failure("invalid_input", 2, &e.to_string()))?,
         None => fetch_latest_version(&base, Duration::from_secs(30))?,
     };
 
-    let primary_asset = candidate_asset_names(&target_version, BUILD_TARGET)
-        .into_iter()
-        .next()
-        .unwrap_or_default();
-
     if args.check {
+        let primary_asset = match (channel, BUILD_TARGET) {
+            (Channel::Apt, "aarch64-unknown-linux-gnu") => {
+                format!("fishaudio_{target_version}_arm64.deb")
+            }
+            (Channel::Apt, "x86_64-unknown-linux-gnu") => {
+                format!("fishaudio_{target_version}_amd64.deb")
+            }
+            _ => candidate_asset_names(&target_version, BUILD_TARGET)
+                .into_iter()
+                .next()
+                .unwrap_or_default(),
+        };
         let update_available = target_version > current;
         let data = json!({
+            "channel": channel,
+            "upgrade_command": upgrade.unwrap_or("fa update"),
             "current_version": current.to_string(),
             "latest_version": target_version.to_string(),
             "update_available": update_available,
