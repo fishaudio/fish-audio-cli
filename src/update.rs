@@ -38,16 +38,13 @@ mod policy;
 use policy::{Action, Channel};
 
 #[derive(ClapArgs, Debug)]
-#[command(
-    args_conflicts_with_subcommands = true,
-    after_help = "Examples:
+#[command(after_help = "Examples:
   fa update --check         Check this installation's channel without installing
   fa update policy          Show the effective notification setting
   fa update policy off      Turn off background checks
   fa update                 Install the latest stable release (standalone only)
 
-Background checks never install software. Use your package manager to upgrade Homebrew or APT installations."
-)]
+Background checks never install software. Use your package manager to upgrade Homebrew or APT installations.")]
 pub(crate) struct Args {
     #[command(subcommand)]
     action: Option<Action>,
@@ -967,13 +964,22 @@ fn install_staged_binary(binary_bytes: &[u8], paths: &InstallPaths) -> Result<St
 }
 
 pub(crate) fn execute(args: Args, _json_mode: bool) -> Result<Output> {
-    let _ = args.yes;
     let current = SemVer::parse(CURRENT_VERSION)?;
     let current_exe =
         std::env::current_exe().context("Cannot determine the current executable path.")?;
     let paths = resolve_install_paths(&current_exe)?;
     let channel = Channel::detect(&paths.program);
     if let Some(Action::Policy { mode }) = args.action {
+        // Clap's args_conflicts_with_subcommands also rejects the global
+        // --json between "update" and "policy". Reject only upgrade options.
+        if args.check || args.force || args.yes || args.version.is_some() || args.base_url.is_some()
+        {
+            return Err(failure(
+                "invalid_input",
+                2,
+                "Run 'fa update policy [notify|off]' separately from update options.",
+            ));
+        }
         return policy::execute(&paths.program, channel, mode);
     }
     let upgrade = channel.upgrade_command();

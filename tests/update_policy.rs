@@ -100,6 +100,17 @@ fn settings_are_user_scoped_and_environment_overrides_are_temporary() {
 fn policy_cannot_trigger_install_or_combine_with_upgrade_options() {
     let install = Install::new();
     for args in [
+        ["--json", "update", "policy"],
+        ["update", "--json", "policy"],
+        ["update", "policy", "--json"],
+        ["self-update", "--json", "policy"],
+    ] {
+        let output = install.command().args(args).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let policy: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(policy["effective"], "off");
+    }
+    for args in [
         vec!["update", "policy", "auto"],
         vec!["update", "policy", "--check"],
         vec!["update", "--check", "policy"],
