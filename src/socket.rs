@@ -90,10 +90,12 @@ pub(crate) async fn connect(
             meta.upstream_code,
         ));
     }
-    response
+    let socket = response
         .into_websocket()
         .await
-        .with_context(|| format!("Invalid {operation} handshake."))
+        .with_context(|| format!("Invalid {operation} handshake."))?;
+    crate::update::notice::record_response();
+    Ok(socket)
 }
 
 #[cfg(test)]

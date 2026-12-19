@@ -237,8 +237,13 @@ and keep it out of Git and CI caches.
 API requests and WebSocket handshakes include the CLI version, OS and CPU
 architecture in the standard User-Agent header. Fish Audio uses these fields
 in server logs to understand API usage and diagnose failures. The CLI sends
-no separate analytics events or command history. Set `FISHAUDIO_UPDATE_CHECK=1`
-to opt in to a cached daily update notice in interactive terminals.
+no separate analytics events or command history.
+
+Set `FISHAUDIO_UPDATE_CHECK=1` to opt in to a daily background version check
+after successful online commands in an interactive terminal. A later command
+shows one notice per new version on stderr. Checks skip CI, redirected streams,
+offline commands and JSON output. A failed check backs off for about six hours.
+The check never installs software.
 
 ## Contribute
 

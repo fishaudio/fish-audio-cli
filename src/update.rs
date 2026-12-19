@@ -8,17 +8,17 @@ use reqwest::{
     header::{ACCEPT, LOCATION, USER_AGENT},
     redirect::Policy,
 };
-use serde::{Deserialize, Serialize};
+
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     cmp::Ordering,
     collections::BTreeMap,
     fmt, fs,
-    io::{self, IsTerminal, Read, Write},
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::Command,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::Duration,
 };
 use tempfile::NamedTempFile;
 use url::Url;
@@ -33,7 +33,7 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const MAX_CHECKSUMS_BYTES: u64 = 1024 * 1024;
 const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_BINARY_BYTES: u64 = 128 * 1024 * 1024;
-const PASSIVE_CACHE_TTL_SECS: u64 = 24 * 60 * 60;
+pub(crate) mod notice;
 
 #[derive(ClapArgs, Debug)]
 pub(crate) struct Args {
@@ -973,7 +973,6 @@ pub(crate) fn execute(args: Args, _json_mode: bool) -> Result<Output> {
 
     if args.check {
         let update_available = target_version > current;
-        let _ = write_cached_check(&target_version);
         let data = json!({
             "current_version": current.to_string(),
             "latest_version": target_version.to_string(),
@@ -1025,7 +1024,6 @@ pub(crate) fn execute(args: Args, _json_mode: bool) -> Result<Output> {
     let binary_name = expected_binary_name(BUILD_TARGET);
     let binary_bytes = extract_binary(&asset, &archive_bytes, binary_name)?;
     let verified_version_output = install_staged_binary(&binary_bytes, &paths)?;
-    let _ = write_cached_check(&target_version);
 
     let data = json!({
         "status": "updated",
@@ -1043,88 +1041,6 @@ pub(crate) fn execute(args: Args, _json_mode: bool) -> Result<Output> {
         paths.program.display()
     );
     Ok(Output::new(data, human))
-}
-
-#[derive(Serialize, Deserialize)]
-struct CachedUpdateCheck {
-    checked_at: u64,
-    latest_version: String,
-}
-
-fn cache_file_path() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os("FISHAUDIO_CONFIG_DIR").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(dir).join("update-check.json"));
-    }
-    dirs::home_dir().map(|h| h.join(".fishaudio").join("update-check.json"))
-}
-
-fn now_unix_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
-}
-
-fn write_cached_check(latest: &SemVer) -> Result<()> {
-    let Some(path) = cache_file_path() else {
-        return Ok(());
-    };
-    let Some(parent) = path.parent() else {
-        return Ok(());
-    };
-    if !parent.is_dir() {
-        return Ok(());
-    }
-    let payload = serde_json::to_vec(&CachedUpdateCheck {
-        checked_at: now_unix_secs(),
-        latest_version: latest.to_string(),
-    })?;
-    let mut staged = NamedTempFile::new_in(parent)?;
-    staged.write_all(&payload)?;
-    let _ = staged.persist(path);
-    Ok(())
-}
-
-pub(crate) fn maybe_print_update_notice(json_errors: bool) {
-    if json_errors || !io::stderr().is_terminal() {
-        return;
-    }
-    if !std::env::var_os("FISHAUDIO_UPDATE_CHECK").is_some_and(|v| v == "1") {
-        return;
-    }
-    let Ok(current) = SemVer::parse(CURRENT_VERSION) else {
-        return;
-    };
-    let now = now_unix_secs();
-    let cached_latest = cache_file_path()
-        .and_then(|p| fs::read(p).ok())
-        .and_then(|b| serde_json::from_slice::<CachedUpdateCheck>(&b).ok())
-        .filter(|entry| now.saturating_sub(entry.checked_at) < PASSIVE_CACHE_TTL_SECS)
-        .and_then(|entry| SemVer::parse(&entry.latest_version).ok());
-
-    let latest = match cached_latest {
-        Some(v) => v,
-        None => {
-            let Ok(base) = ReleaseBase::resolve(None) else {
-                return;
-            };
-            let Ok(v) = fetch_latest_version(&base, Duration::from_millis(1500)) else {
-                return;
-            };
-            let _ = write_cached_check(&v);
-            v
-        }
-    };
-
-    if latest > current {
-        let command = std::env::current_exe()
-            .ok()
-            .and_then(|path| package_upgrade(&path))
-            .unwrap_or("fa update");
-        eprintln!(
-            "Notice: fishaudio {latest} is available (installed: {current}). Run `{command}` to upgrade."
-        );
-    }
 }
 
 #[cfg(test)]

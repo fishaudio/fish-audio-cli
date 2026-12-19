@@ -233,6 +233,10 @@ pub(crate) fn balance(use_api_key: bool) -> Result<Output> {
 }
 
 impl Tts {
+    pub(crate) fn raw_stdout(&self) -> bool {
+        self.output.as_deref() == Some(Path::new("-"))
+    }
+
     fn resolve_input(&mut self, show_prompts: bool) -> Result<Option<timed::Input>> {
         if self.latency == "low" && matches!(self.model.as_str(), "s3-pro-free" | "s2.1-pro-free") {
             return Err(failure(
@@ -431,7 +435,7 @@ pub(crate) fn tts(mut args: Tts, json_output: bool) -> Result<Option<Output>> {
         return list.execute(Task::Tts).map(Some);
     }
 
-    let raw = args.output.as_deref() == Some(Path::new("-"));
+    let raw = args.raw_stdout();
     if raw && json_output {
         return Err(failure(
             "output_conflict",

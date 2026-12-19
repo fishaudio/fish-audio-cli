@@ -315,6 +315,7 @@ fn append_sentence(message: &mut String, text: &str) {
 fn check_status(res: Response, step: &str) -> Result<Response> {
     let status = res.status();
     if status.is_success() {
+        crate::update::notice::record_response();
         return Ok(res);
     }
     let meta = extract_headers(res.headers());

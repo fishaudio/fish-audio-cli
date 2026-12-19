@@ -359,6 +359,9 @@ pub fn run() -> ExitCode {
     #[cfg(unix)]
     init_umask();
     let argv: Vec<_> = std::env::args_os().collect();
+    if update::notice::run_worker(&argv) {
+        return ExitCode::SUCCESS;
+    }
     let machine_errors = argv
         .iter()
         .take_while(|s| *s != "--")
@@ -381,10 +384,20 @@ pub fn run() -> ExitCode {
     let json_errors = cli.json
         || matches!(&cli.command, Command::Duplex{action:duplex::Action::Converse(args)} if args.jsonl)
         || matches!(&cli.command,Command::Asr(args) if args.jsonl);
-    let show_update_notice = !matches!(
-        &cli.command,
-        Command::Licenses | Command::Update(_) | Command::Play { .. }
-    );
+    let show_update_notice = !json_errors
+        && !matches!(
+            &cli.command,
+            Command::Licenses
+                | Command::Update(_)
+                | Command::Play { .. }
+                | Command::Auth {
+                    action: Auth::Login { .. } | Auth::Logout
+                }
+                | Command::Team {
+                    action: Team::Switch { .. }
+                }
+        )
+        && !matches!(&cli.command, Command::Tts(args) if args.raw_stdout());
     let result: Result<Option<Output>> = match cli.command {
         Command::Audit {
             action: AuditCommand::List(args),
@@ -431,10 +444,7 @@ pub fn run() -> ExitCode {
         )),
         Command::Auth { action } => auth::execute(action).map(Some),
     };
-    if show_update_notice {
-        update::maybe_print_update_notice(json_errors);
-    }
-    match result {
+    let exit = match result {
         Ok(None) => ExitCode::SUCCESS,
         Ok(Some(output)) => {
             let line = if cli.json {
@@ -453,7 +463,11 @@ pub fn run() -> ExitCode {
             eprintln!("{message}");
             ExitCode::from(exit)
         }
+    };
+    if exit == ExitCode::SUCCESS && show_update_notice {
+        update::notice::after_success();
     }
+    exit
 }
 
 fn format_failure(error: &anyhow::Error, json_errors: bool) -> (u8, String) {
