@@ -82,6 +82,8 @@ fn every_named_operation_sends_its_declared_arguments() {
                         serde_json::from_slice::<Value>(&bytes).unwrap(),
                         if op.command == "create-phone-call" {
                             call.clone()
+                        } else if op.command == "delete-agent-sessions" {
+                            json!({"session_ids":["one"]})
                         } else {
                             json!({"name":"wire fixture"})
                         }
@@ -96,6 +98,9 @@ fn every_named_operation_sends_its_declared_arguments() {
                     assert!(bytes.is_empty());
                 }
                 let reply = match op.command.as_str() {
+                    "delete-agent-sessions" => Reply::from_string(
+                        r#"{"results":[{"session_id":"one","outcome":"deleted"}]}"#,
+                    ),
                     "export-campaign" => Reply::from_string("number,status\n").with_header(
                         tiny_http::Header::from_bytes("Content-Type", "text/csv; charset=utf-8")
                             .unwrap(),
@@ -126,6 +131,7 @@ fn every_named_operation_sends_its_declared_arguments() {
                 op.command.as_str(),
                 "publish"
                     | "create-phone-call"
+                    | "delete-agent-sessions"
                     | "start-campaign"
                     | "resume-campaign"
                     | "stop-campaign"
@@ -144,7 +150,9 @@ fn every_named_operation_sends_its_declared_arguments() {
                 }
                 args.push(format!("fixture-{}", p.name));
             }
-            if op.request_types.iter().any(|t| t == "application/json") {
+            if op.command == "delete-agent-sessions" {
+                args.push("one".into());
+            } else if op.request_types.iter().any(|t| t == "application/json") {
                 let body = if op.command == "create-phone-call" {
                     call_file.to_str().unwrap()
                 } else {
@@ -191,7 +199,7 @@ fn every_named_operation_sends_its_declared_arguments() {
         }
         reader.join().unwrap();
     });
-    assert_eq!(seen.len(), 114);
+    assert_eq!(seen.len(), 115);
     assert_eq!(
         fs::read_to_string(temp.path().join("export.csv")).unwrap(),
         "number,status\n"
@@ -199,21 +207,44 @@ fn every_named_operation_sends_its_declared_arguments() {
 }
 
 #[test]
-fn draft_config_preserves_custom_llm_timeout() {
+fn agent_updates_preserve_user_fields_without_adding_defaults() {
     let server = Server::http("127.0.0.1:0").unwrap();
     let api = local(&server);
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("draft.json");
-    let name = "update-draft-config";
-    let op = operations().iter().find(|op| op.command == name).unwrap();
-    let parsed = commands(Command::new("agent"))
-        .try_get_matches_from(["agent", name, "demo", "--body", path.to_str().unwrap()])
-        .unwrap();
+    let draft = "update-draft-config";
+    let config = "/v1/agent/agents/demo/config";
+    let mut cases = vec![(
+        draft,
+        config,
+        json!({"conversation":{"transfer_destinations":[{
+            "type":"phone","phone_number":"+12025550123","mode":"warm","post_dial_digits":"w204#",
+            "warm_briefing_type":"fixed","warm_briefing_instructions":"Hello",
+            "warm_connected_tone":true,"warm_connected_announcement_mode":"fixed","warm_connected_announcement_message":"Connected"
+        }]}}),
+    )];
+    for dates in [json!([]), json!(["2027-01-01"])] {
+        cases.push((
+            "update-campaign",
+            "/v1/agent/campaigns/demo",
+            json!({"calling_hours":{"timezone":"UTC","excluded_dates":dates}}),
+        ));
+    }
     for timeout in [json!(1000), json!(10000), json!(60000), Value::Null] {
-        let body = json!({"llm":{"custom":{
-            "base_url":"https://example.invalid/v1", "model":"demo",
-            "response_timeout_ms":timeout
-        }}});
+        cases.push((
+            draft,
+            config,
+            json!({"llm":{"custom":{
+                "base_url":"https://example.invalid/v1", "model":"demo",
+                "response_timeout_ms":timeout
+            }}}),
+        ));
+    }
+    for (name, endpoint, body) in cases {
+        let op = operations().iter().find(|op| op.command == name).unwrap();
+        let parsed = commands(Command::new("agent"))
+            .try_get_matches_from(["agent", name, "demo", "--body", path.to_str().unwrap()])
+            .unwrap();
         fs::write(&path, body.to_string()).unwrap();
         thread::scope(|scope| {
             scope.spawn(|| {
@@ -222,7 +253,7 @@ fn draft_config_preserves_custom_llm_timeout() {
                     .unwrap()
                     .unwrap();
                 assert_eq!(request.method().as_str(), "PATCH");
-                assert_eq!(request.url(), "/v1/agent/agents/demo/config");
+                assert_eq!(request.url(), endpoint);
                 let payload: Value = serde_json::from_reader(request.as_reader()).unwrap();
                 assert_eq!(payload, body);
                 request
@@ -1202,3 +1233,15 @@ fn campaign_resume_reports_a_persistent_pause_even_on_http_success() {
 }
 
 mod confirmation;
+
+#[test]
+fn deleted_sessions_remain_visible_with_the_original_timestamp() {
+    for ts in ["2026-11-15T12:00:00Z", "2026-11-15T20:00:00+08:00"] {
+        let row = json!({"session_id":"a","status":"completed","conversation_status":"deleted","deleted_at":ts});
+        let out = output_for("get-agent-session", row.clone()).unwrap();
+        assert!(out.human.contains("deleted") && out.human.contains(ts));
+        assert_eq!(out.data["deleted_at"], ts);
+        let list = output_for("list-agent-sessions", json!({"sessions":[row]})).unwrap();
+        assert!(list.human.contains("deleted"));
+    }
+}

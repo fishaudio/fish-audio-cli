@@ -26,7 +26,7 @@ Without jq, read id from voice.json and pass its value to --voice."#;
 pub(super) enum Action {
     /// Browse public voices or search your workspace with --mine
     #[command(
-        after_long_help = "Find a voice and synthesize with its ID:\n  fa voice list --language zh --page-size 3 --json\n  fa tts '你好' --voice VOICE_ID -o greeting.mp3\nUse an id from items[].id in the list response."
+        after_long_help = "Find a voice and synthesize with its ID:\n  fa voice list --language zh --page-size 3 --json\n  fa voice list --source pvc --source licensed --sort-by created_at --json\n  fa tts '你好' --voice VOICE_ID -o greeting.mp3\nUse an id from items[].id in the list response."
     )]
     List {
         #[command(flatten)]
@@ -37,6 +37,9 @@ pub(super) enum Action {
         /// Filter by language code, e.g. zh or en
         #[arg(long)]
         language: Option<String>,
+        /// Match any of these public voice sources (repeat for more). Ignored with --mine
+        #[arg(long = "source", value_parser = ["pvc", "licensed", "voice_design", "normal"])]
+        sources: Vec<String>,
         /// Filter by tag (repeat for multiple tags)
         #[arg(long = "tag")]
         tags: Vec<String>,
@@ -143,6 +146,7 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
             lookup,
             query,
             language,
+            sources,
             tags,
             sort_by,
             title_language,
@@ -174,6 +178,11 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
                         ));
                     }
                     request = request.query(&[(key, value.trim())]);
+                }
+            }
+            if !lookup.mine {
+                for source in sources {
+                    request = request.query(&[("source", source)]);
                 }
             }
             for tag in tags {
@@ -259,6 +268,11 @@ mod tests {
             query: Some("旁白 & calm".into()),
             language: Some("zh".into()),
             tags: vec![],
+            sources: if page == 1 {
+                vec!["pvc".into(), "licensed".into()]
+            } else {
+                vec![]
+            },
             sort_by: None,
             title_language: None,
             page,
@@ -288,6 +302,19 @@ mod tests {
                 let (data, status) = if page <= 2 {
                     assert_eq!(url.path(), "/model");
                     let q: std::collections::HashMap<_, _> = url.query_pairs().collect();
+                    let sources: Vec<_> = url
+                        .query_pairs()
+                        .filter(|(k, _)| k == "source")
+                        .map(|(_, v)| v.into_owned())
+                        .collect();
+                    assert_eq!(
+                        sources,
+                        if page == 1 {
+                            vec!["pvc", "licensed"]
+                        } else {
+                            vec![]
+                        }
+                    );
                     assert_eq!(q["title"], "旁白 & calm");
                     assert_eq!(q["language"], "zh");
                     assert_eq!(q["page_number"], page.to_string());

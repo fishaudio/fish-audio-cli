@@ -924,7 +924,22 @@ fn offline_licenses_and_agent_contracts() {
         include_str!("../THIRD_PARTY_NOTICES.txt")
     );
     let catalog = invoke(&["api", "list"]);
-    assert_eq!(catalog.as_array().unwrap().len(), 141);
+    assert_eq!(catalog.as_array().unwrap().len(), 144);
+    for (method, path, command, raw) in [
+        (
+            "POST",
+            "/v1/agent/sessions/delete",
+            "fa agent sessions delete",
+            false,
+        ),
+        ("GET", "/v1/asr/realtime", "fa asr --live", false),
+        ("GET", "/v1/billing/usage", "fa billing usage", true),
+    ] {
+        let op = invoke(&["api", "show", method, path, "--schema"]);
+        assert_eq!(op["cli"]["command"], command);
+        assert_eq!(op["cli"]["api_call"], raw);
+        assert!(op["response_schema"]["content"].is_object());
+    }
     let config = invoke(&[
         "api",
         "show",
@@ -997,6 +1012,8 @@ fn agent_confirmation_required_before_credentials_or_stdin() {
             "--yes",
         ),
         (&["delete", "demo"], "--confirm-name"),
+        (&["sessions", "delete", "a", "b"], "--yes"),
+        (&["delete-agent-sessions", "--body", "-"], "--yes"),
     ];
     for (args, flag) in cases {
         let mut child = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
@@ -1026,6 +1043,26 @@ fn agent_confirmation_cannot_be_bypassed_by_generic_flags_or_api_call() {
     let dir = tempfile::tempdir().unwrap();
     for (args, code) in [
         (vec!["agent", "delete", "demo", "--yes"], "invalid_input"),
+        (
+            vec!["agent", "sessions", "delete", "a", "--yes", "--dry-run"],
+            "invalid_input",
+        ),
+        (
+            vec!["agent", "sessions", "delete", "a", "--body", "-", "--yes"],
+            "invalid_input",
+        ),
+        (
+            vec!["api", "call", "POST", "/v1/agent/sessions/delete", "--yes"],
+            "dedicated_command",
+        ),
+        (
+            vec!["api", "call", "GET", "/v1/asr/realtime"],
+            "dedicated_command",
+        ),
+        (
+            vec!["voice", "list", "--source", "invalid"],
+            "invalid_input",
+        ),
         (
             vec!["agent", "publish", "demo", "--yes=false"],
             "invalid_input",

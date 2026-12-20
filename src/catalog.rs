@@ -2,7 +2,7 @@ mod call;
 use super::{Api, Output, failure};
 use anyhow::Result;
 pub(crate) use call::models::Models;
-pub(super) use call::{Audit, Call, Mint, Revoke, WalletPlan};
+pub(super) use call::{Audit, Call, Mint, Revoke, Usage, WalletPlan};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -76,6 +76,8 @@ fn route(method: &str, path: &str, op: &Value) -> Result<Route> {
                 "audit_log:read on a scoped key created by an owner or admin of a team with audit logs enabled",
                 true,
             ),
+            ("GET", "/v1/billing/usage") => ("fa billing usage".into(), team, "billing:read", true),
+            ("GET", "/v1/asr/realtime") => ("fa asr --live".into(), team, "stt:write", false),
             ("GET", "/wallet/{user_id}/package") => {
                 ("fa billing plan".into(), team, "billing:read", true)
             }

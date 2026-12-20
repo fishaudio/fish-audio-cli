@@ -111,6 +111,13 @@ from `items[].id`.
 fa voice list --query narration --language en --page-size 5 --json
 ```
 
+Repeat `--source` to match any selected public source. Use `pvc`, `licensed`,
+`voice_design` or `normal`. Workspace searches with `--mine` ignore this filter.
+
+```sh
+fa voice list --source pvc --source licensed --page-size 5 --json
+```
+
 Replace `VOICE_ID` with your chosen ID to synthesize a new line.
 
 ```sh
@@ -124,6 +131,15 @@ for timings in seconds.
 
 ```sh
 fa asr hello.mp3 --timestamps --language en --json
+```
+
+## Check team usage
+
+With billing access, check daily costs across all team keys. Dates are UTC.
+The report separates metered cost from credits and payments.
+
+```sh
+fa billing usage --group-by product --include-empty-days false --json
 ```
 
 ## Use an API key in scripts and CI
@@ -162,11 +178,10 @@ and whether a new version was created. For validation failures, check
 You can also [install the CLI skill](https://docs.fish.audio/cli/quickstart#save-your-first-mp3)
 to give a coding assistant these workflows.
 
-### Updating automation for v0.2.2
+### Confirming Agent operations
 
 Review the target team and agent before authorizing a change. In a terminal,
-pressing Enter cancels publication or a call. For scripts, update these steps
-before upgrading the CLI.
+pressing Enter cancels publication, session deletion or a call.
 
 | Action | Required confirmation without a terminal |
 | --- | --- |
@@ -174,7 +189,14 @@ before upgrading the CLI.
 | `fa agent create-phone-call` or `fa agent call start` | Verify the agent, caller and recipient before adding `--yes`. A real call can incur charges. |
 | `fa agent delete` | Continue passing `--confirm-name "EXACT_NAME"`. The current name must match exactly. |
 
-Reading a body with `--body -` also requires `--yes` for publishing or dialing.
+To delete session data, first run `fa agent sessions delete SESSION_ID --dry-run --json`.
+Check the team and IDs. This preview reads the key context only. The same command
+without `--dry-run` asks for confirmation. Scripts must supply `--yes` and can
+pin the reviewed team with `--team-id`. Deletion permanently removes transcripts,
+recordings and analysis. Billing records and session stubs remain. Inspect
+`results[]` on exit 1 and check each ID before retrying.
+
+Reading a body with `--body -` also requires `--yes` for publishing, deleting session data or dialing.
 A missing confirmation exits with `2` and reports `confirmation_required` on
 stderr with `--json`. A flag records the caller's intent. Keep any required
 human approval in your workflow.

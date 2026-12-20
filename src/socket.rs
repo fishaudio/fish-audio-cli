@@ -94,23 +94,37 @@ pub(crate) async fn connect(
 #[cfg(test)]
 #[tokio::test]
 async fn websocket_handshake_uses_the_same_client_identity() {
-    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-    let issuer = format!("http://{}", server.server_addr());
-    let listener = std::thread::spawn(move || {
-        let req = server
-            .recv_timeout(Duration::from_secs(5))
-            .unwrap()
-            .unwrap();
-        crate::assert_api_agent(&req);
-        assert!(req.headers().iter().any(
-            |h| h.field.equiv("Upgrade") && h.value.as_str().eq_ignore_ascii_case("websocket")
-        ));
-        req.respond(tiny_http::Response::empty(401)).unwrap();
-    });
-    assert!(
-        connect(&issuer, "/v1/tts/live", "fixture", "s3-pro", "TTS")
+    for (path, model, label) in [
+        ("/v1/tts/live", "s3-pro", "TTS"),
+        ("/v1/asr/realtime", "transcribe-stream-2", "ASR"),
+    ] {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let issuer = format!("http://{}", server.server_addr());
+        let listener =
+            std::thread::spawn(move || {
+                let req = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                crate::assert_api_agent(&req);
+                assert_eq!(req.url(), path);
+                assert!(
+                    req.headers()
+                        .iter()
+                        .any(|h| h.field.equiv("model") && h.value.as_str() == model)
+                );
+                assert!(req.headers().iter().any(|h| h.field.equiv("Upgrade")
+                    && h.value.as_str().eq_ignore_ascii_case("websocket")));
+                req.respond(tiny_http::Response::empty(401)).unwrap();
+            });
+        let err = connect(&issuer, path, "fixture", model, label)
             .await
-            .is_err()
-    );
-    listener.join().unwrap();
+            .err()
+            .unwrap();
+        assert_eq!(
+            err.downcast_ref::<crate::Failure>().unwrap().0,
+            "authorization_failed"
+        );
+        listener.join().unwrap();
+    }
 }

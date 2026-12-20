@@ -1,4 +1,5 @@
 pub(crate) mod models;
+mod usage;
 use super::{Access, route};
 use crate::{Output, auth, failure, production};
 use anyhow::{Context, Result};
@@ -7,6 +8,7 @@ use reqwest::blocking::{Client, RequestBuilder, multipart};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use url::Url;
+pub(crate) use usage::Usage;
 
 #[derive(Args, Default)]
 #[command(
@@ -371,6 +373,9 @@ pub(crate) struct Audit {
     outcome: Option<String>,
     #[arg(long)]
     team_id: Option<String>,
+    /// Filter by product slug, e.g. fish_audio,fish_ai. Repeat or separate with commas
+    #[arg(long, value_delimiter = ',', value_parser = clap::builder::NonEmptyStringValueParser::new())]
+    product: Vec<String>,
     /// Use FISH_API_KEY with audit_log:read (requires a team with audit logs)
     #[arg(long)]
     use_api_key: bool,
@@ -385,6 +390,10 @@ impl Audit {
             ("category", self.category),
             ("action", self.action),
             ("outcome", self.outcome),
+            (
+                "product",
+                (!self.product.is_empty()).then(|| self.product.join(",")),
+            ),
             ("team_id", self.team_id),
         ] {
             if let Some(value) = value {
@@ -426,7 +435,12 @@ fn format_audit(data: &Value) -> String {
             (true, false) => action,
             (true, true) => "-".into(),
         };
-        lines.push(format!("{ts}  {op}  {outcome}  {id}").trim_end().to_owned());
+        let product = row["product"].as_str().map(one_line).unwrap_or_default();
+        lines.push(
+            format!("{ts}  {op}  {outcome}  {id}  {product}")
+                .trim_end()
+                .to_owned(),
+        );
     }
     if let Some(cursor) = data["next_cursor"].as_str().filter(|s| !s.is_empty()) {
         lines.push(format!("Next cursor: {}", one_line(cursor)));

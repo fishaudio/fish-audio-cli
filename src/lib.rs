@@ -33,6 +33,7 @@ use std::{
   fa auth key-info --device --json      Inspect the signed-in device key
   fa auth key-info --use-api-key --json  Check the CI key in FISH_API_KEY
   fa billing plan --json                Check the team subscription
+  fa billing usage --group-by product   Review daily team API costs in USD
   fa audit list --help                  Read team audit events
   fa auth token mint --help             Issue a single-use credential
   fa auth revoke-exposed --help         Report exposed keys
@@ -99,7 +100,7 @@ enum Command {
         #[command(subcommand)]
         action: AuditCommand,
     },
-    /// Manage the team's API credit
+    /// Review team API usage, subscription and credit
     Billing {
         #[command(subcommand)]
         action: Billing,
@@ -164,6 +165,8 @@ enum Team {
 enum Billing {
     /// Show the current subscription package and billing cycle
     Plan(catalog::WalletPlan),
+    /// Show daily API usage and costs across all keys in the team
+    Usage(catalog::Usage),
     /// Create a one-time payment link or check a previous top-up
     TopUp(top_up::Args),
     /// Show available API credit in USD
@@ -424,6 +427,9 @@ pub fn run() -> ExitCode {
     let result: Result<Option<Output>> = match cli.command {
         Command::Audit {
             action: AuditCommand::List(args),
+        } => args.execute().map(Some),
+        Command::Billing {
+            action: Billing::Usage(args),
         } => args.execute().map(Some),
         Command::Billing {
             action: Billing::Plan(args),

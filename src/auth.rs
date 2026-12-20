@@ -337,14 +337,32 @@ fn append_sentence(message: &mut String, text: &str) {
     }
 }
 
+fn error_response(res: Response) -> (HttpMeta, Vec<u8>) {
+    let mut meta = extract_headers(res.headers());
+    let token_error = res.url().path() == "/v1/auth/tokens";
+    let body = read_error_bytes(res);
+    // Token errors may carry the machine-readable code only in the body.
+    if token_error
+        && meta.upstream_code.is_none()
+        && let Ok(value) = serde_json::from_slice::<Value>(&body)
+        && let Some(code) = value["code"].as_str()
+        && (1..=64).contains(&code.len())
+        && code
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+    {
+        meta.upstream_code = Some(sanitize_diagnostic(code));
+    }
+    (meta, body)
+}
+
 fn check_status(res: Response, step: &str) -> Result<Response> {
     let status = res.status();
     if status.is_success() {
         crate::update::notice::record_response();
         return Ok(res);
     }
-    let meta = extract_headers(res.headers());
-    let body = read_error_bytes(res);
+    let (meta, body) = error_response(res);
     if status.as_u16() == 400
         && serde_json::from_slice::<Value>(&body)
             .ok()
@@ -893,8 +911,7 @@ pub(crate) fn send_once_with_timeout(
                 || res.status() == reqwest::StatusCode::REQUEST_TIMEOUT =>
         {
             let status = res.status();
-            let meta = extract_headers(res.headers());
-            let body = read_error_bytes(res);
+            let (meta, body) = error_response(res);
             let mut message = format!("{step}: outcome unknown (HTTP {status}).");
             if let Some(detail) = extract_body_detail(&body) {
                 append_sentence(&mut message, &detail);

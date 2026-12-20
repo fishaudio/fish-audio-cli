@@ -5,16 +5,30 @@ use tiny_http::{Response, Server};
 struct Install {
     root: tempfile::TempDir,
     exe: PathBuf,
+    #[cfg(target_os = "linux")]
+    _guard: std::sync::MutexGuard<'static, ()>,
 }
 
 impl Install {
     fn new() -> Self {
+        // A concurrent fork can inherit the writer for another test's binary
+        // until exec. Keep copy and launch together to avoid Linux ETXTBSY.
+        #[cfg(target_os = "linux")]
+        let _guard = {
+            static INSTALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            INSTALL.lock().unwrap_or_else(|err| err.into_inner())
+        };
         let root = tempfile::tempdir().unwrap();
         let bin = root.path().join("bin");
         fs::create_dir(&bin).unwrap();
         let exe = bin.join(format!("fishaudio{}", std::env::consts::EXE_SUFFIX));
         fs::copy(env!("CARGO_BIN_EXE_fishaudio"), &exe).unwrap();
-        Self { root, exe }
+        Self {
+            root,
+            exe,
+            #[cfg(target_os = "linux")]
+            _guard,
+        }
     }
 
     fn command(&self) -> Command {

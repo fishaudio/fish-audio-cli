@@ -11,6 +11,11 @@ const PHONE: &[(&str, &str)] = &[
     ("update", "update-phone-number"),
     ("release", "release-phone-number"),
 ];
+const SESSIONS: &[(&str, &str)] = &[
+    ("list", "list-agent-sessions"),
+    ("get", "get-agent-session"),
+    ("delete", "delete-agent-sessions"),
+];
 const CALL: &[(&str, &str)] = &[
     ("start", "create-phone-call"),
     ("list", "list-agent-sessions"),
@@ -23,6 +28,7 @@ pub(crate) fn catalog_command(name: &str) -> String {
     for (group, actions) in [
         ("phone", PHONE),
         ("call", CALL),
+        ("sessions", SESSIONS),
         ("campaign", CAMPAIGN),
         ("do-not-call", DO_NOT_CALL),
     ] {
@@ -68,6 +74,11 @@ pub(super) fn commands(mut root: Command) -> Command {
             "call",
             "Place an outbound call, check a session and download its recording",
             CALL,
+        ),
+        (
+            "sessions",
+            "List, inspect or permanently delete session data",
+            SESSIONS,
         ),
     ] {
         let mut parent = Command::new(group)
@@ -136,6 +147,7 @@ pub(super) fn resolve(args: &ArgMatches) -> Result<(&str, &ArgMatches)> {
     let entries = match group {
         "phone" => PHONE,
         "call" => CALL,
+        "sessions" => SESSIONS,
         "campaign" => CAMPAIGN,
         "do-not-call" => DO_NOT_CALL,
         _ => return Ok((group, m)),

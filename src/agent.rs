@@ -3,6 +3,7 @@ mod confirm;
 mod phone;
 mod project;
 mod runs;
+mod sessions;
 mod transfer;
 mod versions;
 
@@ -79,7 +80,7 @@ const CALL_MODE: &str = "Calls default to pipeline. The realtime preview runs in
 pub(crate) fn commands(mut root: Command) -> Command {
     root=root.subcommand_required(true).arg_required_else_help(true)
         .arg(flag("use-api-key").global(true).help("Use FISH_API_KEY for the team's requests"))
-        .after_help("Examples:\n  fa agent phone search --country-code US --json\n  fa agent call start --help\n  fa agent call recording --help\n  fa agent campaign list --json\n  fa agent call list --campaign-id CAMPAIGN_ID --json\n  fa agent do-not-call list --help\n  fa agent list --json\n  fa agent get-live-config AGENT_ID --json\n  fa agent export AGENT_ID --live -o transfer.json\n  fa agent import transfer.json --use-api-key --dry-run\n  fa agent pull AGENT_ID --dir my-agent\n  fa agent diff --dir my-agent\n  fa agent push --dir my-agent\n\nCI (only when authorized to publish the tested draft):\n  fa agent check AGENT_ID --use-api-key --json > check.json &&\n  jq -e .publish_body check.json > publish.json &&\n  fa agent publish AGENT_ID --body publish.json --use-api-key --yes --summary --json\n\nTo restore a previous live version, see fa agent rollback --help.");
+        .after_help("Examples:\n  fa agent phone search --country-code US --json\n  fa agent call start --help\n  fa agent call recording --help\n  fa agent sessions delete SESSION_ID --dry-run --json\n  fa agent campaign list --json\n  fa agent call list --campaign-id CAMPAIGN_ID --json\n  fa agent do-not-call list --help\n  fa agent list --json\n  fa agent get-live-config AGENT_ID --json\n  fa agent export AGENT_ID --live -o transfer.json\n  fa agent import transfer.json --use-api-key --dry-run\n  fa agent pull AGENT_ID --dir my-agent\n  fa agent diff --dir my-agent\n  fa agent push --dir my-agent\n\nCI (only when authorized to publish the tested draft):\n  fa agent check AGENT_ID --use-api-key --json > check.json &&\n  jq -e .publish_body check.json > publish.json &&\n  fa agent publish AGENT_ID --body publish.json --use-api-key --yes --summary --json\n\nTo restore a previous live version, see fa agent rollback --help.");
     for op in operations() {
         let mut cmd = Command::new(op.command.clone()).about(op.summary.clone());
         cmd = match op.command.as_str() {
@@ -135,7 +136,9 @@ pub(crate) fn commands(mut root: Command) -> Command {
             }
             cmd = cmd.arg(a.help(hints.join(" ")));
         }
-        if op.request_types.iter().any(|x| x == "application/json") {
+        if op.command == "delete-agent-sessions" {
+            cmd = sessions::configure(cmd);
+        } else if op.request_types.iter().any(|x| x == "application/json") {
             cmd = cmd.arg(
                 arg("body")
                     .required(op.body_required)
@@ -467,7 +470,11 @@ fn render_agent_human(name: &str, data: &Value) -> Option<String> {
             let mut lines = Vec::new();
             for row in rows {
                 let id = s_field(row, &["session_id", "id"]).unwrap_or("-");
-                let status = s_field(row, &["status"]).unwrap_or("-");
+                let status = if row["conversation_status"] == "deleted" {
+                    "deleted"
+                } else {
+                    s_field(row, &["status"]).unwrap_or("-")
+                };
                 let channel = s_field(row, &["channel", "direction"]).unwrap_or("");
                 let created = s_field(row, &["created_at", "started_at"]).unwrap_or("");
                 lines.push(
@@ -489,6 +496,8 @@ fn render_agent_human(name: &str, data: &Value) -> Option<String> {
             for (label, keys) in [
                 ("Agent", &["agent_id"][..]),
                 ("Status", &["status"]),
+                ("Conversation", &["conversation_status"]),
+                ("Deleted", &["deleted_at"]),
                 ("Channel", &["channel", "direction"]),
                 ("Started", &["started_at", "created_at"]),
                 ("Ended", &["ended_at"]),
@@ -577,6 +586,9 @@ pub(crate) fn execute(args: &ArgMatches) -> Result<Output> {
             Some(o) if o.method == "GET" || o.command == "listen-to-live-agent-session" => {
                 "agents:read"
             }
+            Some(o) if o.command == "delete-agent-sessions" && m.get_flag("dry-run") => {
+                "agents:read|agents:write"
+            }
             Some(o) if o.path == "/v1/agent/sessions" => "agents:session",
             Some(o) if o.path == "/v1/agent/phone-calls" || o.path.ends_with("/end") => {
                 "agents:session|agents:write"
@@ -656,6 +668,9 @@ fn dispatch_with_prompt(
                 _ => {}
             }
         }
+    }
+    if name == "delete-agent-sessions" {
+        return sessions::execute(api, req, m, ask);
     }
     // Build one payload for both the prompt and the write. Never reopen a
     // reviewed body or consume stdin twice, including through phone aliases.
