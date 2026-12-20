@@ -348,6 +348,10 @@ fn named_audit_and_token_arguments_match_public_requests() {
         "8",
         "--cursor",
         "after=8",
+        "--product",
+        "fish_audio",
+        "--product",
+        "fish_ai",
         "--use-api-key",
     ])
     .unwrap()
@@ -373,6 +377,11 @@ fn named_audit_and_token_arguments_match_public_requests() {
     assert!(call.use_api_key);
     assert_eq!(r.method(), "GET");
     assert_eq!(r.url().path(), "/v1/audit-logs");
+    assert!(
+        r.url()
+            .query_pairs()
+            .any(|(k, v)| k == "product" && v == "fish_audio,fish_ai")
+    );
     assert!(
         r.url()
             .query_pairs()
@@ -434,13 +443,169 @@ fn human_formatters_render_billing_plan_and_audit_logs_cleanly() {
     assert!(plan.contains("Plan: pro") && plan.contains("Balance: 12000") && !plan.contains('{'));
 
     let audit = format_audit(&json!({
-        "items": [{"id":"ev-1","created_at":"2026-12-09T00:00:00Z","category":"auth","action":"login","outcome":"success"}],
+        "items": [{"id":"ev-1","created_at":"2026-12-09T00:00:00Z","category":"auth","action":"login","outcome":"success","product":"fish_audio"}],
         "next_cursor": "cur-2"
     }));
     assert!(
         audit.contains("auth.login")
             && audit.contains("success")
+            && audit.contains("fish_audio")
             && audit.contains("Next cursor: cur-2")
             && !audit.contains('{')
     );
+}
+
+fn usage_call(args: &[&str]) -> Result<Call> {
+    let cli = crate::Cli::try_parse_from(
+        ["fa", "billing", "usage"]
+            .into_iter()
+            .chain(args.iter().copied()),
+    )?;
+    let crate::Command::Billing {
+        action: crate::Billing::Usage(usage),
+    } = cli.command
+    else {
+        panic!()
+    };
+    usage.into_call()
+}
+
+#[test]
+fn daily_usage_validates_inclusive_utc_ranges_and_preserves_server_defaults() {
+    let empty = usage_call(&[]).unwrap();
+    assert!(!empty.use_api_key && empty.query.is_empty());
+    let call = usage_call(&[
+        "--from",
+        "2028-02-29",
+        "--to",
+        "2028-03-01",
+        "--product",
+        "tts,asr",
+        "--model",
+        "s3-pro",
+        "--model",
+        "s2-pro",
+        "--team-id",
+        "test",
+        "--group-by",
+        "product",
+        "--include-empty-days",
+        "false",
+        "--use-api-key",
+    ])
+    .unwrap();
+    assert!(call.use_api_key);
+    assert_eq!(call.path, "/v1/billing/usage");
+    assert_eq!(
+        call.query,
+        [
+            "from=2028-02-29",
+            "to=2028-03-01",
+            "group_by=product",
+            "product=tts,asr",
+            "model=s3-pro,s2-pro",
+            "include_empty_days=false",
+            "team_id=test"
+        ]
+    );
+    for invalid in [
+        &["--from", "2026-02-29"][..],
+        &["--to", "2026-04-31"],
+        &["--to", "2026-2-02"],
+        &["--from", "2026-04-01", "--to", "2026-03-31"],
+        &["--from", "2025-12-31", "--to", "2026-03-31"],
+        &["--group-by", "model"],
+        &["--to", "0000-01-01"],
+        &["--from", "2000-00-00"],
+        &["--to", "日期-12-01"],
+    ] {
+        assert!(usage_call(invalid).is_err(), "{invalid:?}");
+    }
+    assert!(usage_call(&["--from", "2026-01-01", "--to", "2026-03-31"]).is_ok());
+}
+
+#[test]
+fn usage_keeps_decimal_strings_and_distinguishes_zero_partial_and_missing() {
+    let data = json!({"team_id":"team","from":"2026-01-01","to":"2026-01-03",
+        "summary":{"cost_usd":"0.0000001","paid_from_balance_usd":null,"overage_usd":"0.00"},
+        "days":[{"date":"2026-01-01","available":false,"cost_usd":null},
+        {"date":"2026-01-02","available":true,"cost_usd":"0"},
+        {"date":"2026-01-03","available":true,"cost_usd":"0.0000001","is_partial":true,
+            "items":[{"product":"tts","sku":"tts:s3-pro","quantity":"42","unit":"bytes","cost_usd":"0.0000001"},{"product":"asr","cost_usd":"0"}]}]});
+    let out = exchange(
+        &[
+            "GET",
+            "/v1/billing/usage",
+            "--query",
+            "product=tts,asr",
+            "--header",
+            "x-team-id=team",
+            "--use-api-key",
+        ],
+        |r| {
+            assert_eq!(r.url(), "/v1/billing/usage?product=tts%2Casr");
+            assert!(
+                r.headers()
+                    .iter()
+                    .any(|h| h.field.equiv("x-team-id") && h.value.as_str() == "team")
+            );
+        },
+        200,
+        &data.to_string(),
+    )
+    .unwrap();
+    assert_eq!(out.data, data);
+    let text = usage::render(&out.data).unwrap();
+    for part in [
+        "Paid from balance: unavailable",
+        "Overage: 0.00 USD",
+        "2026-01-01  unavailable",
+        "2026-01-02  0 USD",
+        "0.0000001 USD (partial)",
+        "tts:s3-pro  42 bytes",
+        "asr  0 USD",
+    ] {
+        assert!(text.contains(part), "{text}");
+    }
+    assert!(usage::render(&json!({})).is_err());
+}
+
+#[test]
+fn generic_public_voice_lookup_sends_each_source_once() {
+    exchange(
+        &[
+            "GET",
+            "/model",
+            "--query",
+            "source=voice_design",
+            "--query",
+            "source=normal",
+            "--query",
+            "page_number=2",
+        ],
+        |r| {
+            assert_eq!(
+                r.url(),
+                "/model?source=voice_design&source=normal&page_number=2"
+            );
+        },
+        200,
+        "{}",
+    )
+    .unwrap();
+}
+
+#[test]
+fn token_errors_keep_body_code_and_validation_fields_without_echoing_inputs() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    file.write_all(br#"{"scopes":["tts:write"]}"#).unwrap();
+    let err = exchange(&["POST","/v1/auth/tokens","--use-api-key","--body",file.path().to_str().unwrap()],
+        |_| {},422,r#"{"code":"validation_error","message":"Invalid","errors":[{"in":"body","field":"scopes","message":"Unknown scope","input":"private"}]}"#
+    ).err().unwrap();
+    let (exit, text) = crate::format_failure(&err, true);
+    assert_eq!(exit, 1);
+    let parsed: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(parsed["error"]["upstream_code"], "validation_error");
+    assert_eq!(parsed["error"]["errors"][0]["field"], "scopes");
+    assert!(!text.contains("private"));
 }

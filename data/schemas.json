@@ -1,6 +1,129 @@
 {
   "components": {
     "schemas": {
+      "ASRErrorEntity": {
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "message": {
+            "type": "string"
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "status": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "message"
+        ],
+        "type": "object"
+      },
+      "ASRRealtimeServerMessage": {
+        "additionalProperties": true,
+        "properties": {
+          "seq": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "seq"
+        ],
+        "type": "object"
+      },
+      "ASRResponseEntity": {
+        "properties": {
+          "duration": {
+            "type": "number"
+          },
+          "language": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "language_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "request_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/ASRSegment"
+            },
+            "type": "array"
+          },
+          "speaker_turns": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ASRSpeakerTurn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "duration",
+          "segments"
+        ],
+        "type": "object"
+      },
       "ASRSegment": {
         "properties": {
           "end": {
@@ -14,6 +137,29 @@
           }
         },
         "required": [
+          "text",
+          "start",
+          "end"
+        ],
+        "type": "object"
+      },
+      "ASRSpeakerTurn": {
+        "properties": {
+          "end": {
+            "type": "number"
+          },
+          "speaker": {
+            "type": "string"
+          },
+          "start": {
+            "type": "number"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "speaker",
           "text",
           "start",
           "end"
@@ -2134,6 +2280,45 @@
         ],
         "type": "object"
       },
+      "AgentSessionDeletePayload": {
+        "properties": {
+          "session_ids": {
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_ids"
+        ],
+        "type": "object"
+      },
+      "AgentSessionDeleteResult": {
+        "properties": {
+          "outcome": {
+            "enum": [
+              "deleted",
+              "not_found",
+              "in_progress",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "outcome"
+        ],
+        "type": "object"
+      },
       "AgentSessionEngineFallback": {
         "properties": {
           "detail": {
@@ -3170,6 +3355,17 @@
           },
           "created_at": {
             "type": "string"
+          },
+          "deleted_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "dial_sip_reason": {
             "anyOf": [
@@ -5084,6 +5280,10 @@
             ],
             "default": null
           },
+          "post_dial_digits": {
+            "default": "",
+            "type": "string"
+          },
           "sip_uri": {
             "anyOf": [
               {
@@ -5120,6 +5320,14 @@
             ],
             "default": null
           },
+          "warm_briefing_type": {
+            "default": "prompt",
+            "enum": [
+              "prompt",
+              "fixed"
+            ],
+            "type": "string"
+          },
           "warm_confirm_timeout_seconds": {
             "default": 60,
             "type": "integer"
@@ -5132,6 +5340,27 @@
               "direct"
             ],
             "type": "string"
+          },
+          "warm_connected_announcement_instructions": {
+            "default": "",
+            "type": "string"
+          },
+          "warm_connected_announcement_message": {
+            "default": "",
+            "type": "string"
+          },
+          "warm_connected_announcement_mode": {
+            "default": "off",
+            "enum": [
+              "off",
+              "generated",
+              "fixed"
+            ],
+            "type": "string"
+          },
+          "warm_connected_tone": {
+            "default": false,
+            "type": "boolean"
           },
           "warm_consult_uses_agent_settings": {
             "default": true,
@@ -5225,6 +5454,10 @@
             ],
             "default": null
           },
+          "post_dial_digits": {
+            "default": "",
+            "type": "string"
+          },
           "sip_uri": {
             "anyOf": [
               {
@@ -5261,6 +5494,14 @@
             ],
             "default": null
           },
+          "warm_briefing_type": {
+            "default": "prompt",
+            "enum": [
+              "prompt",
+              "fixed"
+            ],
+            "type": "string"
+          },
           "warm_confirm_timeout_seconds": {
             "default": 60,
             "type": "integer"
@@ -5273,6 +5514,27 @@
               "direct"
             ],
             "type": "string"
+          },
+          "warm_connected_announcement_instructions": {
+            "default": "",
+            "type": "string"
+          },
+          "warm_connected_announcement_message": {
+            "default": "",
+            "type": "string"
+          },
+          "warm_connected_announcement_mode": {
+            "default": "off",
+            "enum": [
+              "off",
+              "generated",
+              "fixed"
+            ],
+            "type": "string"
+          },
+          "warm_connected_tone": {
+            "default": false,
+            "type": "boolean"
           },
           "warm_consult_uses_agent_settings": {
             "default": true,
@@ -5758,6 +6020,10 @@
             ],
             "type": "string"
           },
+          "product": {
+            "default": "fish_audio",
+            "type": "string"
+          },
           "published_at": {
             "format": "date-time",
             "type": "string"
@@ -5884,6 +6150,322 @@
         ],
         "type": "object"
       },
+      "BillingUsageDay": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "covered_by_credits_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "date": {
+            "type": "string"
+          },
+          "is_partial": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BillingUsageItem"
+            },
+            "type": "array"
+          },
+          "last_changed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "net_of_credits_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "overage_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "paid_from_balance_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "source": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ledger",
+                  "legacy_stats"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "date",
+          "available",
+          "is_partial"
+        ],
+        "type": "object"
+      },
+      "BillingUsageItem": {
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "cost_usd": {
+            "type": "string"
+          },
+          "covered_by_credits_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "net_of_credits_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "overage_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "paid_from_balance_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "pricing": {
+            "enum": [
+              "metered",
+              "included_free",
+              "deferred_to_invoice"
+            ],
+            "type": "string"
+          },
+          "product": {
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "sku": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "product",
+          "pricing",
+          "cost_usd"
+        ],
+        "type": "object"
+      },
+      "BillingUsagePricingBasis": {
+        "properties": {
+          "credits": {
+            "const": "broken_out",
+            "default": "broken_out",
+            "type": "string"
+          },
+          "description": {
+            "default": "cost_usd is metered usage valued at your effective rates (after refunds and contracted, tier, or promotional rate discounts), before applying credit packages or prepaid balance. covered_by_credits_usd is the portion covered by included, contract, grant, or trial credit packages; paid_from_balance_usd is debited from prepaid API credit; overage_usd is metered usage beyond credits and balance; net_of_credits_usd equals paid_from_balance_usd + overage_usd. Invoices are authoritative and may additionally include monthly minimums, fixed platform fees, overage premiums, deferred usage lines (pricing='deferred_to_invoice'), invoice offsets, and adjustments. Past days may be restated due to refunds, late usage settlement, or credit adjustments; re-pull the trailing 7 days on each scheduled run. Days with source='legacy_stats' come from pre-ledger historical usage counters where credit/balance/overage splits are null.",
+            "type": "string"
+          },
+          "discounts": {
+            "const": "after_discounts",
+            "default": "after_discounts",
+            "type": "string"
+          },
+          "invoice_authoritative": {
+            "const": true,
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "BillingUsageSummary": {
+        "properties": {
+          "cost_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "covered_by_credits_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "net_of_credits_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "overage_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "paid_from_balance_usd": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "cost_usd",
+          "covered_by_credits_usd",
+          "paid_from_balance_usd",
+          "overage_usd",
+          "net_of_credits_usd"
+        ],
+        "type": "object"
+      },
       "CallingHours": {
         "additionalProperties": false,
         "properties": {
@@ -5895,6 +6477,13 @@
               "campaign"
             ],
             "type": "string"
+          },
+          "excluded_dates": {
+            "items": {
+              "format": "date",
+              "type": "string"
+            },
+            "type": "array"
           },
           "timezone": {
             "type": "string"
@@ -8994,6 +9583,31 @@
             "default": "",
             "maxLength": 2000,
             "type": "string"
+          },
+          "expected_workspace_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "import_id": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{32}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "name": {
             "maxLength": 120,
@@ -15045,6 +15659,35 @@
         ],
         "type": "object"
       },
+      "ValidationErrorItem": {
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "field": {
+            "type": "string"
+          },
+          "in": {
+            "enum": [
+              "body",
+              "query",
+              "header",
+              "cookie"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "in",
+          "code",
+          "message"
+        ],
+        "type": "object"
+      },
       "VoiceDesignCandidate": {
         "properties": {
           "audio_base64": {
@@ -16382,6 +17025,11 @@
         "$ref": "#/components/schemas/AgentSessionCreatePayload"
       }
     },
+    "POST /v1/agent/sessions/delete": {
+      "application/json": {
+        "$ref": "#/components/schemas/AgentSessionDeletePayload"
+      }
+    },
     "POST /v1/agent/test-folders": {
       "application/json": {
         "$ref": "#/components/schemas/PublicTestFolderPayload"
@@ -16426,9 +17074,40 @@
             "format": "binary",
             "type": "string"
           },
+          "diarize": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "enum": [
+                  "auto",
+                  "true",
+                  "false"
+                ],
+                "type": "string"
+              }
+            ],
+            "default": "auto"
+          },
           "ignore_timestamps": {
             "default": true,
             "type": "boolean"
+          },
+          "keyterms": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 128,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "language": {
             "anyOf": [
@@ -16440,6 +17119,61 @@
               }
             ],
             "default": null
+          },
+          "max_speakers": {
+            "anyOf": [
+              {
+                "maximum": 4294967295,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "min_speakers": {
+            "anyOf": [
+              {
+                "maximum": 4294967295,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "num_speakers": {
+            "anyOf": [
+              {
+                "maximum": 4294967295,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "tag_audio_events": {
+            "default": true,
+            "type": "boolean"
+          },
+          "text_format": {
+            "default": "written",
+            "enum": [
+              "written",
+              "spoken"
+            ],
+            "type": "string"
+          },
+          "verbatim": {
+            "default": true,
+            "type": "boolean"
           }
         },
         "required": [
@@ -16453,9 +17187,40 @@
             "format": "binary",
             "type": "string"
           },
+          "diarize": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "enum": [
+                  "auto",
+                  "true",
+                  "false"
+                ],
+                "type": "string"
+              }
+            ],
+            "default": "auto"
+          },
           "ignore_timestamps": {
             "default": true,
             "type": "boolean"
+          },
+          "keyterms": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 128,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "language": {
             "anyOf": [
@@ -16467,6 +17232,61 @@
               }
             ],
             "default": null
+          },
+          "max_speakers": {
+            "anyOf": [
+              {
+                "maximum": 4294967295,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "min_speakers": {
+            "anyOf": [
+              {
+                "maximum": 4294967295,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "num_speakers": {
+            "anyOf": [
+              {
+                "maximum": 4294967295,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "tag_audio_events": {
+            "default": true,
+            "type": "boolean"
+          },
+          "text_format": {
+            "default": "written",
+            "enum": [
+              "written",
+              "spoken"
+            ],
+            "type": "string"
+          },
+          "verbatim": {
+            "default": true,
+            "type": "boolean"
           }
         },
         "required": [
@@ -16803,9 +17623,9 @@
   },
   "responses": {
     "DELETE /model/{id}": {
-      "200": {
+      "204": {
         "content": {},
-        "description": "Request fulfilled, document follows"
+        "description": "Request fulfilled, nothing follows"
       },
       "401": {
         "content": {
@@ -19366,6 +20186,17 @@
               "_id": {
                 "type": "string"
               },
+              "agent_workspace_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "created_at": {
                 "anyOf": [
                   {
@@ -19488,6 +20319,17 @@
               },
               "team_id": {
                 "type": "string"
+              },
+              "team_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               }
             },
             "required": [
@@ -25038,6 +25880,17 @@
               "created_at": {
                 "type": "string"
               },
+              "deleted_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "dial_sip_reason": {
                 "anyOf": [
                   {
@@ -27933,6 +28786,176 @@
         "description": "Nothing matches the given URI"
       }
     },
+    "GET /v1/asr/realtime": {
+      "200": {
+        "content": {
+          "application/msgpack": {
+            "$ref": "#/components/schemas/ASRRealtimeServerMessage"
+          }
+        },
+        "description": "WebSocket handshake accepted (the server answers `101 Switching Protocols` on the wire, with an `x-request-id` header). Every frame the server then sends is one MessagePack map in a binary frame, with a `type` and a `seq`. A refused upgrade is a plain HTTP response with a JSON body `{\"status\", \"message\"}`; most refusals also name the reason in the `x-fish-error-code` header."
+      },
+      "400": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Not a valid WebSocket upgrade request; different models named in the `model` header, `?model=` and the subprotocol list (`conflicting_model`); a `?model=` or subprotocol model that is repeated, missing, malformed or looks like a credential (`invalid_model_parameter`); or anything other than an `ek-fish-` token in `?token=`, or an `sk-fish-` key in the subprotocol list (`long_lived_key_in_query_forbidden`). Send a long-lived key only in the `Authorization` header, from a server."
+      },
+      "401": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "The API key or token is missing or invalid, or the `Authorization` header does not start with `Bearer `. For an `ek-fish-` token: `invalid_ephemeral_token`, `ephemeral_token_expired` or `ephemeral_token_already_used`."
+      },
+      "402": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Insufficient API credit (`insufficient_balance`), or the API key reached its USD spend limit (`api_key_spend_limit_exceeded`)."
+      },
+      "403": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "The API key lacks the `stt:write` scope (`insufficient_scope`), or the request's `Origin` is not in the token's `allowed_origins` (`origin_not_allowed`)."
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Your team is at its concurrency limit, or the service is at capacity. Retry with backoff, and honor `Retry-After` when present."
+      },
+      "502": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "The service could not be reached (`upstream_connect_failed`). Retry with backoff."
+      },
+      "503": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "The service is restarting or temporarily unavailable, or token authentication is temporarily unavailable (`ephemeral_auth_unavailable`). Retry with backoff."
+      },
+      "504": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "The service did not answer in time (`upstream_timeout`). Retry with backoff."
+      }
+    },
     "GET /v1/audit-logs": {
       "200": {
         "content": {
@@ -28089,6 +29112,291 @@
           }
         },
         "description": "Nothing matches the given URI"
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "The user has sent too many requests in a given amount of time (\"rate limiting\")"
+      },
+      "503": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "The server cannot process the request due to a high load"
+      }
+    },
+    "GET /v1/billing/usage": {
+      "200": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "amount_unit": {
+                "const": "dollars",
+                "default": "dollars",
+                "type": "string"
+              },
+              "as_of": {
+                "format": "date-time",
+                "type": "string"
+              },
+              "currency": {
+                "const": "USD",
+                "default": "USD",
+                "type": "string"
+              },
+              "days": {
+                "items": {
+                  "$ref": "#/components/schemas/BillingUsageDay"
+                },
+                "type": "array"
+              },
+              "from": {
+                "type": "string"
+              },
+              "invoice_timezone": {
+                "default": "UTC",
+                "type": "string"
+              },
+              "pricing_basis": {
+                "$ref": "#/components/schemas/BillingUsagePricingBasis"
+              },
+              "schema_version": {
+                "const": "1",
+                "default": "1",
+                "type": "string"
+              },
+              "summary": {
+                "$ref": "#/components/schemas/BillingUsageSummary"
+              },
+              "team_id": {
+                "type": "string"
+              },
+              "timezone": {
+                "const": "UTC",
+                "default": "UTC",
+                "type": "string"
+              },
+              "to": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "team_id",
+              "from",
+              "to",
+              "as_of",
+              "summary"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request fulfilled, document follows"
+      },
+      "400": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Bad request syntax or unsupported method"
+      },
+      "401": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "No permission -- see authorization schemes"
+      },
+      "403": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request forbidden -- authorization will not help"
+      },
+      "404": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Nothing matches the given URI"
+      },
+      "422": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": ""
       },
       "429": {
         "content": {
@@ -29481,9 +30789,9 @@
       }
     },
     "PATCH /model/{id}": {
-      "200": {
+      "204": {
         "content": {},
-        "description": "Request fulfilled, document follows"
+        "description": "Request fulfilled, nothing follows"
       },
       "401": {
         "content": {
@@ -39314,6 +40622,120 @@
         "description": "Invalid responses from another server/proxy"
       }
     },
+    "POST /v1/agent/sessions/delete": {
+      "200": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "results": {
+                "items": {
+                  "$ref": "#/components/schemas/AgentSessionDeleteResult"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "results"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request fulfilled, document follows"
+      },
+      "401": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "No permission -- see authorization schemes"
+      },
+      "403": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request forbidden -- authorization will not help"
+      },
+      "422": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": ""
+      }
+    },
     "POST /v1/agent/sessions/{session_id}/analysis/rerun": {
       "201": {
         "content": {
@@ -41302,51 +42724,18 @@
       "200": {
         "content": {
           "application/json": {
-            "properties": {
-              "duration": {
-                "type": "number"
-              },
-              "language": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "language_code": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "segments": {
-                "items": {
-                  "$ref": "#/components/schemas/ASRSegment"
-                },
-                "type": "array"
-              },
-              "text": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "text",
-              "duration",
-              "segments"
-            ],
-            "type": "object"
+            "$ref": "#/components/schemas/ASRResponseEntity"
           }
         },
-        "description": "Request fulfilled, document follows"
+        "description": "The transcript. The request is synchronous: the response arrives when the whole file has been transcribed."
+      },
+      "400": {
+        "content": {
+          "application/json": {
+            "$ref": "#/components/schemas/ASRErrorEntity"
+          }
+        },
+        "description": "The request was refused; do not retry it unchanged. Pro model `code` values: `invalid_request` (the body could not be parsed, `audio` is missing, or more than one `audio` was sent), `invalid_parameter` (a parameter has a value it does not accept, or parameters conflict), `invalid_audio` (the audio could not be decoded, or the format is not supported, including base64 audio in a JSON body), `audio_too_long` (longer than 60 minutes), `audio_too_short` and, rarely, `upstream_rejected` (the request was rejected during transcription; this code can come with another 4xx status too). A 400 without a `code` means the request body could not be read."
       },
       "401": {
         "content": {
@@ -41441,36 +42830,61 @@
         },
         "description": "Request forbidden -- authorization will not help"
       },
+      "413": {
+        "content": {
+          "application/json": {
+            "$ref": "#/components/schemas/ASRErrorEntity"
+          }
+        },
+        "description": "The request is too large (`request_too_large`). It may come from the network edge without a JSON body. Send long recordings as compressed audio, such as MP3, Opus or AAC."
+      },
+      "415": {
+        "content": {
+          "application/json": {
+            "$ref": "#/components/schemas/ASRErrorEntity"
+          }
+        },
+        "description": "Unsupported `Content-Type` (`unsupported_media_type`). Send `multipart/form-data` or `application/msgpack`."
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "$ref": "#/components/schemas/ASRErrorEntity"
+          }
+        },
+        "description": "Usually your account is at its concurrency limit; rarely `upstream_rejected`. No `Retry-After` header is sent: retry with exponential backoff."
+      },
+      "500": {
+        "content": {
+          "application/json": {
+            "$ref": "#/components/schemas/ASRErrorEntity"
+          }
+        },
+        "description": "Internal error (`internal_error`). Retry with exponential backoff."
+      },
+      "502": {
+        "content": {
+          "application/json": {
+            "$ref": "#/components/schemas/ASRErrorEntity"
+          }
+        },
+        "description": "The service could not be reached. Retry with exponential backoff."
+      },
       "503": {
         "content": {
           "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
-              },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
+            "$ref": "#/components/schemas/ASRErrorEntity"
           }
         },
-        "description": "The server cannot process the request due to a high load"
+        "description": "Temporarily unavailable; retry with exponential backoff. Pro model `code` values: `upstream_unavailable`, `upstream_timeout` (processing took too long), `excessive_repetition` (the transcription produced unusable repeated output) and `diarization_failed` (speaker identification failed for this recording). A 503 without a `code` also means the service is temporarily unavailable."
+      },
+      "504": {
+        "content": {
+          "application/json": {
+            "$ref": "#/components/schemas/ASRErrorEntity"
+          }
+        },
+        "description": "Timed out connecting to the service. Retry with exponential backoff."
       }
     },
     "POST /v1/audio/infill": {
@@ -41683,6 +43097,17 @@
         "content": {
           "application/json": {
             "properties": {
+              "code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "message": {
                 "type": "string"
               },
@@ -41714,6 +43139,17 @@
         "content": {
           "application/json": {
             "properties": {
+              "code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "message": {
                 "type": "string"
               },
@@ -41745,6 +43181,17 @@
         "content": {
           "application/json": {
             "properties": {
+              "code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "message": {
                 "type": "string"
               },
@@ -41776,6 +43223,17 @@
         "content": {
           "application/json": {
             "properties": {
+              "code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "message": {
                 "type": "string"
               },
@@ -41807,6 +43265,23 @@
         "content": {
           "application/json": {
             "properties": {
+              "code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "errors": {
+                "items": {
+                  "$ref": "#/components/schemas/ValidationErrorItem"
+                },
+                "type": "array"
+              },
               "message": {
                 "type": "string"
               },
@@ -41827,7 +43302,8 @@
             },
             "required": [
               "status",
-              "message"
+              "message",
+              "errors"
             ],
             "type": "object"
           }
@@ -41838,6 +43314,17 @@
         "content": {
           "application/json": {
             "properties": {
+              "code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "message": {
                 "type": "string"
               },
@@ -41869,6 +43356,17 @@
         "content": {
           "application/json": {
             "properties": {
+              "code": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "message": {
                 "type": "string"
               },
@@ -42223,8 +43721,56 @@
     },
     "POST /v1/tts": {
       "200": {
-        "content": {},
+        "content": {
+          "audio/mpeg": {
+            "format": "binary",
+            "type": "string"
+          },
+          "audio/opus": {
+            "format": "binary",
+            "type": "string"
+          },
+          "audio/pcm": {
+            "format": "binary",
+            "type": "string"
+          },
+          "audio/wav": {
+            "format": "binary",
+            "type": "string"
+          }
+        },
         "description": "Request fulfilled, document follows"
+      },
+      "400": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Bad request syntax or unsupported method"
       },
       "401": {
         "content": {
@@ -42318,6 +43864,37 @@
           }
         },
         "description": "Request forbidden -- authorization will not help"
+      },
+      "415": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Entity body in unsupported format"
       },
       "503": {
         "content": {

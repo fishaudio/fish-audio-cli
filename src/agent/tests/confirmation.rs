@@ -270,3 +270,200 @@ fn ambiguous_call_preserves_the_generated_key_without_another_attempt() {
         assert!(server.try_recv().unwrap().is_none());
     }
 }
+
+fn team_lookup(server: &Server) {
+    let mut team = destination();
+    team["team_id"] = json!("team-1");
+    receive(server, "GET", "/apikey/self?include_agent_context=true")
+        .respond(Reply::from_string(team.to_string()))
+        .unwrap();
+}
+
+#[test]
+fn session_preview_and_refusals_never_post() {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            for _ in 0..5 {
+                team_lookup(&server);
+            }
+        });
+        let out = run_as(
+            &server,
+            &["sessions", "delete", "a", "b", "a", "--dry-run", "--json"],
+            false,
+            |_| panic!(),
+        )
+        .unwrap();
+        assert_eq!(out.data["session_ids"], json!(["a", "b"]));
+        assert_eq!(out.data["team_id"], "team-1");
+        assert_eq!(out.data["agent_workspace_id"], "b");
+        assert_eq!(out.data["dry_run"], true);
+        assert_eq!(out.data["scope"], "team");
+
+        for line in ["\n", "n\n", ""] {
+            let err = run_as(&server, &["delete-agent-sessions", "a"], true, |q| {
+                assert!(q.contains("team-1") && q.contains("recordings") && q.ends_with("[y/N] "));
+                Ok(line.into())
+            })
+            .err()
+            .unwrap();
+            assert_eq!(err.to_string(), "Cancelled.");
+        }
+        let err = run_as(
+            &server,
+            &["sessions", "delete", "a", "--yes", "--team-id", "other"],
+            false,
+            |_| panic!(),
+        )
+        .err()
+        .unwrap();
+        assert!(err.to_string().contains("Team mismatch"));
+    });
+    assert!(server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn session_confirmation_freezes_ids_and_reports_each_outcome() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("ids.json");
+    fs::write(&file, r#"{"session_ids":["a","a","b","c","d"]}"#).unwrap();
+    let server = Server::http("127.0.0.1:0").unwrap();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            team_lookup(&server);
+            let mut r = receive(&server, "POST", "/v1/agent/sessions/delete");
+            assert_eq!(
+                serde_json::from_reader::<_, Value>(r.as_reader()).unwrap(),
+                json!({"session_ids":["a","b","c","d"]})
+            );
+            r.respond(Reply::from_string(
+                json!({"results":[
+                    {"session_id":"a","outcome":"deleted"},
+                    {"session_id":"b","outcome":"not_found"},
+                    {"session_id":"c","outcome":"in_progress"},
+                    {"session_id":"d","outcome":"failed"}
+                ]})
+                .to_string(),
+            ))
+            .unwrap();
+        });
+        let out = run_as(
+            &server,
+            &[
+                "sessions",
+                "delete",
+                "--body",
+                file.to_str().unwrap(),
+                "--json",
+            ],
+            true,
+            |q| {
+                assert!(q.contains("4 unique") && q.contains("team-1"));
+                fs::write(&file, r#"{"session_ids":["other"]}"#)?;
+                Ok("yes\n".to_owned())
+            },
+        )
+        .unwrap();
+        assert_eq!(out.exit, 1);
+        assert!(out.human.contains("in_progress") && out.human.contains("Do not replay"));
+        assert_eq!(out.data["results"][3]["outcome"], "failed");
+    });
+    assert!(server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn session_deletion_rejects_invalid_batches_and_unconfirmed_outcomes() {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("ids.json");
+    for body in [
+        json!({"session_ids":[]}),
+        json!({"session_ids":[""]}),
+        json!({"session_ids":["a\nb"]}),
+        json!({"session_ids":[7]}),
+        json!({"session_ids":["x".repeat(201)]}),
+        json!({"session_ids":vec!["a";101]}),
+        json!({"session_ids":["a"],"unexpected":true}),
+    ] {
+        fs::write(&file, body.to_string()).unwrap();
+        assert!(
+            run_as(
+                &server,
+                &[
+                    "delete-agent-sessions",
+                    "--body",
+                    file.to_str().unwrap(),
+                    "--yes"
+                ],
+                false,
+                |_| panic!()
+            )
+            .is_err()
+        );
+    }
+    assert!(server.try_recv().unwrap().is_none());
+    let args = ["agent", "sessions", "delete", "a", "--yes"];
+    for (status, data) in [
+        (503, json!({})),
+        (204, json!(null)),
+        (200, json!({"results":[]})),
+        (
+            200,
+            json!({"results":[{"session_id":"other","outcome":"deleted"}]}),
+        ),
+        (
+            200,
+            json!({"results":[{"session_id":"a","outcome":"deleted"},{"session_id":"a","outcome":"deleted"}]}),
+        ),
+    ] {
+        let err = run_fixture(
+            &args,
+            &[("POST", "/v1/agent/sessions/delete", status, data)],
+        )
+        .err()
+        .unwrap();
+        assert_eq!(
+            err.downcast_ref::<crate::Failure>().unwrap().0,
+            "outcome_unconfirmed"
+        );
+    }
+    for (outcome, code) in [("deleted", 0), ("new_outcome", 1)] {
+        let out = run_fixture(
+            &args,
+            &[(
+                "POST",
+                "/v1/agent/sessions/delete",
+                200,
+                json!({"results":[{"session_id":"a","outcome":outcome}]}),
+            )],
+        )
+        .unwrap();
+        assert_eq!(out.exit, code);
+        assert_eq!(out.data["results"][0]["outcome"], outcome);
+    }
+}
+
+#[test]
+fn full_batch_accepts_a_hundred_ids_and_deduplicates_before_posting() {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let mut args = vec!["sessions", "delete", "--yes"];
+    args.extend(["session"; 100]);
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut r = receive(&server, "POST", "/v1/agent/sessions/delete");
+            assert_eq!(
+                serde_json::from_reader::<_, Value>(r.as_reader()).unwrap(),
+                json!({"session_ids":["session"]})
+            );
+            r.respond(Reply::from_string(
+                r#"{"results":[{"session_id":"session","outcome":"deleted"}]}"#,
+            ))
+            .unwrap();
+        });
+        assert_eq!(run_as(&server, &args, false, |_| panic!()).unwrap().exit, 0);
+    });
+    args.push("one-too-many");
+    assert!(run_as(&server, &args, false, |_| panic!()).is_err());
+    assert!(server.try_recv().unwrap().is_none());
+}

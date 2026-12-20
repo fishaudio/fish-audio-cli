@@ -18,6 +18,9 @@ pub(super) fn preflight(name: &str, m: &ArgMatches, terminal: bool) -> Result<()
         "create-phone-call" if !m.get_flag("yes") => {
             "Review the agent, caller and destination, then pass --yes to place a billable call without a prompt."
         }
+        "delete-agent-sessions" if !m.get_flag("dry-run") && !m.get_flag("yes") => {
+            "Preview the session IDs with --dry-run. Pass --yes to permanently delete session data without a prompt."
+        }
         "delete" if value(m, "confirm-name").is_none() => {
             "Non-interactive deletion requires --confirm-name EXACT_NAME."
         }
@@ -38,6 +41,17 @@ pub(super) fn prompt(question: &str) -> Result<String> {
 fn answer(line: &str) -> Result<&str> {
     let complete = line.strip_suffix('\n').ok_or_else(|| input("Cancelled."))?;
     Ok(complete.strip_suffix('\r').unwrap_or(complete))
+}
+
+pub(super) fn confirm_yes(question: &str, ask: impl FnOnce(&str) -> Result<String>) -> Result<()> {
+    let line = ask(&format!("{question} [y/N] "))?;
+    if !matches!(
+        answer(&line)?.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes"
+    ) {
+        return Err(input("Cancelled."));
+    }
+    Ok(())
 }
 
 pub(super) fn operation(
@@ -118,13 +132,7 @@ pub(super) fn operation(
         _ => return Ok(()),
     };
     if !m.get_flag("yes") {
-        let line = ask(&format!("{question} [y/N] "))?;
-        if !matches!(
-            answer(&line)?.trim().to_ascii_lowercase().as_str(),
-            "y" | "yes"
-        ) {
-            return Err(input("Cancelled."));
-        }
+        confirm_yes(&question, ask)?;
     }
     Ok(())
 }
