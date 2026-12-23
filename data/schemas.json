@@ -12893,6 +12893,14 @@
             "default": false,
             "type": "boolean"
           },
+          "live3_fallback": {
+            "default": "fish_tts",
+            "enum": [
+              "fish_tts",
+              "none"
+            ],
+            "type": "string"
+          },
           "live3_prompt": {
             "anyOf": [
               {
@@ -13042,6 +13050,21 @@
             "anyOf": [
               {
                 "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "live3_fallback": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fish_tts",
+                  "none"
+                ],
+                "type": "string"
               },
               {
                 "type": "null"

@@ -16,7 +16,9 @@ const HELP: &str = "1. With the source credential: fa agent export ID --live -o 
    fa agent import transfer.json --use-api-key --map map.json --confirm-team TEAM_ID --confirm-workspace WORKSPACE_ID
    Omit --map if there are no dependencies. Resource mappings take IDs. Private settings take replacement JSON in the create format. Supply new signing secrets at required_secrets paths.
 
-Keep files private. Review prompts and mappings before use. Tests and phone links reflect current assignments. Use \"manual\" for phone and integration entries, then reconnect in the destination before testing. Import never publishes, moves numbers or copies credentials. Retry with the same file after a disconnect.";
+Keep files private. Review prompts and mappings before use. Tests and phone links reflect current assignments. Use \"manual\" for phone and integration entries, then reconnect in the destination before testing. Import never publishes, moves numbers or copies credentials.
+
+If the connection drops or verification fails, the draft may already exist. Run import --dry-run with the same transfer file, destination and mappings. Check the draft before resuming. A new export has a different import ID and can create a second draft.";
 
 pub(super) fn commands(root: Command) -> Command {
     root.subcommand(
@@ -213,7 +215,7 @@ fn project(v: &Value, schema: &Value, root: &Value, path: &str, deps: &mut Deps)
             ) && !item.is_null()
             {
                 return Err(input(
-                    "Unrecognized configuration field. Update the CLI before exporting.",
+                    "Unrecognized configuration field. Update the CLI before retrying.",
                 ));
             }
         }
@@ -639,7 +641,12 @@ fn import(api: &Api, m: &ArgMatches) -> Result<Output> {
                 && created["workspace_id"] == ws,
             "Unexpected creation receipt. Inspect the destination before retrying."
         );
-        verify_draft(api, &id, &body)?;
+        verify_draft(api, &id, &body).map_err(|err| {
+            let message = format!(
+                "Created draft {id}, but verification failed. Inspect it with get-draft-config and run import --dry-run with the same transfer file and mappings. {err}"
+            );
+            err.context(message)
+        })?;
     }
     for test in tests.difference(&attached) {
         api.call("PUT", &["agents", &id, "tests", test], None)?;

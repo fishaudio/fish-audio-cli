@@ -982,34 +982,48 @@ fn validation_errors_keep_every_field_without_echoing_inputs() {
 
 const DESTINATION: &str = "/apikey/self?include_agent_context=true";
 
-fn export_fixture(file: &str, config: Value) -> Result<()> {
-    run_fixture(
-        &["fa", "export", "demo", "--draft", "-o", file],
-        &[
-            ("GET", "/apikey/self", 200, json!({"team_id":"source"})),
-            (
-                "GET",
-                "/demo",
-                200,
-                json!({"agent_id":"demo","name":"Agent","workspace_id":"a"}),
-            ),
-            ("GET", "/demo/config", 200, config),
-            (
-                "GET",
-                "/v1/agent/tests?agent_id=demo&page_size=100",
-                200,
-                json!({"tests":[],"has_more":false}),
-            ),
-            (
-                "GET",
-                "/v1/agent/phone-numbers?agent_id=demo&page_size=100",
-                200,
-                json!({"phone_numbers":[],"has_more":false}),
-            ),
-        ],
-    )?;
+fn export_fixture(file: &str, source: &str, config: Value) -> Result<()> {
+    let mut replies = vec![
+        ("GET", "/apikey/self", 200, json!({"team_id":"source"})),
+        (
+            "GET",
+            "/demo",
+            200,
+            json!({"agent_id":"demo","name":"Agent","workspace_id":"a"}),
+        ),
+    ];
+    if source == "--live" {
+        let live = json!({"is_live":true,"version_number":3,"config_hash":"abc"});
+        let mut detail = live.clone();
+        detail["config"] = config;
+        replies.push((
+            "GET",
+            VERSIONS,
+            200,
+            json!({"versions":[live],"has_more":false}),
+        ));
+        replies.push(("GET", "/demo/versions/3", 200, detail));
+    } else {
+        replies.push(("GET", "/demo/config", 200, config));
+    }
+    replies.extend([
+        (
+            "GET",
+            "/v1/agent/tests?agent_id=demo&page_size=100",
+            200,
+            json!({"tests":[],"has_more":false}),
+        ),
+        (
+            "GET",
+            "/v1/agent/phone-numbers?agent_id=demo&page_size=100",
+            200,
+            json!({"phone_numbers":[],"has_more":false}),
+        ),
+    ]);
+    run_fixture(&["fa", "export", "demo", source, "-o", file], &replies)?;
     Ok(())
 }
+
 fn destination() -> Value {
     json!({"team_id":"team","agent_workspace_id":"b","team_name":"Destination","key_type":"scoped","effective_scopes":["agents:read","agents:write"]})
 }
@@ -1018,7 +1032,7 @@ fn transfer_removes_credentials_and_refuses_incomplete_or_changed_files() {
     let dir = tempfile::tempdir().unwrap();
     let f = dir.path().join("transfer.json");
     let file = f.to_str().unwrap();
-    export_fixture(file,json!({
+    export_fixture(file,"--draft",json!({
         "agent_id":"demo","config_hash":"hash","updated_at":"then",
         "tools":{"tool_ids":["src"],"integrations":[{"provider_key":"google","account_email":"private"}]},
         "voice":{"voice_id":"private-voice"},
@@ -1053,13 +1067,113 @@ fn transfer_removes_credentials_and_refuses_incomplete_or_changed_files() {
     fs::write(file, saved.to_string()).unwrap();
     assert!(run_fixture(&args, &[]).is_err());
 }
+
+fn transfer_id(saved: &Value) -> String {
+    use sha2::{Digest, Sha256};
+    format!(
+        "{:x}",
+        Sha256::digest(format!(
+            "agent-import-v1:team:{}",
+            saved["transfer"]["import_id"].as_str().unwrap()
+        ))
+    )[..32]
+        .to_owned()
+}
+
+fn import_voice_fixture(file: &str, id: &str, voice: Value) -> Result<Output> {
+    run_fixture(
+        &[
+            "fa",
+            "import",
+            file,
+            "--confirm-team",
+            "team",
+            "--confirm-workspace",
+            "b",
+        ],
+        &[
+            ("GET", DESTINATION, 200, destination()),
+            ("GET", &format!("/{id}"), 404, json!({})),
+            (
+                "POST",
+                "",
+                201,
+                json!({"agent_id":id,"workspace_id":"b","publication_state":"draft"}),
+            ),
+            (
+                "GET",
+                &format!("/{id}/config"),
+                200,
+                json!({"agent_id":id,"voice":voice}),
+            ),
+        ],
+    )
+}
+
+#[test]
+fn transfer_preserves_voice_fallback_and_accepts_defaults_for_older_files() {
+    for (source, engine, fallback) in [
+        ("--draft", "fish_tts", Some("fish_tts")),
+        ("--live", "live3", Some("none")),
+        ("--draft", "live3", None),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("transfer.json");
+        let file = path.to_str().unwrap();
+        let mut voice = json!({"engine":engine});
+        if let Some(mode) = fallback {
+            voice["live3_fallback"] = json!(mode);
+        }
+        export_fixture(file, source, json!({"agent_id":"demo","voice":voice})).unwrap();
+        let saved: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        assert_eq!(saved["transfer"]["body"]["config"]["voice"], voice);
+
+        let readback = json!({
+            "engine":engine,
+            "live3_fallback":fallback.unwrap_or("fish_tts")
+        });
+        let result = import_voice_fixture(file, &transfer_id(&saved), readback).unwrap();
+        assert_eq!(result.data["verified"], true);
+        assert_eq!(result.data["created"], true);
+    }
+}
+
+#[test]
+fn transfer_rejects_changed_fallback_and_identifies_the_created_draft() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("transfer.json");
+    let file = path.to_str().unwrap();
+    export_fixture(
+        file,
+        "--draft",
+        json!({"agent_id":"demo","voice":{"engine":"live3","live3_fallback":"none"}}),
+    )
+    .unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let id = transfer_id(&saved);
+    for voice in [
+        json!({"engine":"live3","live3_fallback":"fish_tts"}),
+        json!({"engine":"live3","live3_fallback":"none","unknown_setting":"private-value"}),
+    ] {
+        let err = import_voice_fixture(file, &id, voice).err().unwrap();
+        let (exit, payload) = crate::format_failure(&err, true);
+        assert_ne!(exit, 0);
+        let report: Value = serde_json::from_str(&payload).unwrap();
+        assert_eq!(report["error"]["retryable"], false);
+        let message = report["error"]["message"].as_str().unwrap();
+        assert!(message.contains(&format!("Created draft {id}")));
+        assert!(message.contains("--dry-run") && message.contains("same transfer file"));
+        assert!(!message.contains("private-value"));
+    }
+}
+
 #[test]
 fn transfer_requires_both_guards_and_recovers_after_a_lost_response() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("transfer.json");
     let file = path.to_str().unwrap();
     let config = json!({"agent_id":"demo","prompt":{"system_prompt":"Welcome"}});
-    export_fixture(file, config.clone()).unwrap();
+    export_fixture(file, "--draft", config.clone()).unwrap();
     let args = [
         "fa",
         "import",
@@ -1080,14 +1194,7 @@ fn transfer_requires_both_guards_and_recovers_after_a_lost_response() {
         1
     );
     let saved: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
-    use sha2::{Digest, Sha256};
-    let id = &format!(
-        "{:x}",
-        Sha256::digest(format!(
-            "agent-import-v1:team:{}",
-            saved["transfer"]["import_id"].as_str().unwrap()
-        ))
-    )[..32];
+    let id = transfer_id(&saved);
     let route = format!("/{id}");
     let missing = ("GET", route.as_str(), 404, json!({}));
     let preview = run_fixture(
@@ -1114,7 +1221,7 @@ fn transfer_requires_both_guards_and_recovers_after_a_lost_response() {
                 "GET",
                 &format!("/{id}/config"),
                 200,
-                json!({"agent_id":id,"prompt":config["prompt"]}),
+                json!({"agent_id":id,"prompt":config["prompt"],"voice":{"live3_fallback":"fish_tts"}}),
             ),
             (
                 "GET",

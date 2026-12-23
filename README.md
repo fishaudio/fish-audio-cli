@@ -226,6 +226,10 @@ A blocked plan exits with `1` and prints `blockers` on stdout. Run
 `fa agent import --help` for confirmation and recovery steps. Import never
 publishes the draft or moves a phone number.
 
+If verification fails after creation, inspect the destination draft and repeat
+the dry run with the original transfer file and mappings. Reuse that file to
+resume. A new export generates a different import ID and can create another draft.
+
 ## Inspect outbound campaigns
 
 ```sh
