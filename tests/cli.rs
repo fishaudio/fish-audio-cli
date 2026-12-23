@@ -28,6 +28,8 @@ fn both_names_share_the_same_interface() {
         vec!["agent", "get-live-config", "--help"],
         vec!["agent", "get-agent-version", "--help"],
         vec!["agent", "publish", "--help"],
+        vec!["agent", "export", "--help"],
+        vec!["agent", "import", "--help"],
         vec!["agent", "call", "start", "--help"],
         vec!["voice", "list", "--help"],
         vec!["voice", "design", "--help"],
@@ -590,6 +592,24 @@ fn offline_help_connects_protocols_and_nested_agent_request_types() {
         .strip_prefix("#/components/schemas/")
         .unwrap();
     assert!(schema["components"]["schemas"][name]["properties"].is_object());
+    let fallback =
+        &schema["components"]["schemas"]["PublicAgentVoicePatch"]["properties"]["live3_fallback"];
+    assert_eq!(
+        fallback["anyOf"][0]["enum"],
+        serde_json::json!(["fish_tts", "none"])
+    );
+    let config = invoke(&[
+        "api",
+        "show",
+        "GET",
+        "/v1/agent/agents/{agent_id}/config",
+        "--schema",
+        "--json",
+    ]);
+    let op: Value = serde_json::from_slice(&config.stdout).unwrap();
+    let fallback = &op["response_schema"]["components"]["schemas"]["PublicAgentVoiceConfig"]["properties"]
+        ["live3_fallback"];
+    assert_eq!(fallback["default"], "fish_tts");
     for args in [
         vec!["tts", "--format", "bad", "--json"],
         vec!["duplex", "converse", "--jsonl", "--unknown"],
