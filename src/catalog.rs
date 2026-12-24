@@ -1,7 +1,6 @@
 mod call;
 use super::{Api, Output, failure};
 use anyhow::Result;
-pub(crate) use call::models::Models;
 pub(super) use call::{Audit, Call, Mint, Revoke, Usage, WalletPlan};
 use serde::Serialize;
 use serde_json::Value;
@@ -111,9 +110,9 @@ fn route(method: &str, path: &str, op: &Value) -> Result<Route> {
                 "models:read or tts:write for authenticated lookup",
                 true,
             ),
-            ("POST", "/model") => ("fa model create".into(), team, "models:write", true),
-            ("PATCH", "/model/{id}") => ("fa model update".into(), team, "models:write", true),
-            ("DELETE", "/model/{id}") => ("fa model delete".into(), team, "models:write", true),
+            ("POST", "/model") => ("fa voice create".into(), team, "models:write", true),
+            ("PATCH", "/model/{id}") => ("fa voice update".into(), team, "models:write", true),
+            ("DELETE", "/model/{id}") => ("fa voice delete".into(), team, "models:write", true),
             ("POST", "/v1/asr") => ("fa asr".into(), team, "stt:write", false),
             ("POST", "/v1/voice-design") => {
                 ("fa voice design".into(), team, "voice_design:write", false)

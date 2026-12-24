@@ -1,6 +1,8 @@
 use crate::terminal::one_line;
 use crate::valid_id;
 mod design;
+mod training;
+mod update;
 mod workspace;
 
 use crate::{Output, auth, failure};
@@ -10,17 +12,23 @@ use design::Design;
 use reqwest::{StatusCode, blocking::Client};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use workspace::{Create, Delete, Lookup, Update};
+use training::Wait;
+use update::Update;
+use workspace::{Create, Delete, Lookup};
 
 const DESIGN_EXAMPLE: &str = r#"Save a designed voice and use it for a new line (shell with jq):
   fishaudio voice design "A warm Mandarin narrator" --language zh --text "早上好。" -o candidate.wav --json > design.json
-  fishaudio voice create --from-design design.json --title "中文旁白" --json > voice.json
+  fishaudio voice create --from-design design.json --title "中文旁白" --wait --json > voice.json
   fishaudio tts "今天我们去海边散步。" --voice "$(jq -er .id voice.json)"
 
 Keep the WAV and JSON receipt together. The receipt includes your design prompt.
-Create saves a private voice with the prompt as its description. Use --description to override it.
+By default, create saves a private voice with the prompt as its description. Use --description to override it.
 The selected audio is the default preview unless you pass --no-sample.
-Without jq, read id from voice.json and pass its value to --voice."#;
+Without jq, read id from voice.json and pass its value to --voice.
+
+Clone a recording and wait for training:
+  fa voice create --title Narrator --audio sample.wav --wait --json
+If training is interrupted, use 'fa voice wait ID'. Check 'fa voice list --mine' before repeating a create request."#;
 
 #[derive(Subcommand)]
 pub(super) enum Action {
@@ -40,17 +48,17 @@ pub(super) enum Action {
         /// Filter by language code, e.g. zh or en
         #[arg(long)]
         language: Option<String>,
-        /// Match any of these public voice sources (repeat for more). Ignored with --mine
-        #[arg(long = "source", value_parser = ["pvc", "licensed", "voice_design", "normal"])]
+        /// Match any of these public voice sources (repeat for more)
+        #[arg(long = "source", conflicts_with = "mine", value_parser = ["pvc", "licensed", "voice_design", "normal"])]
         sources: Vec<String>,
-        /// Filter by tag (repeat for multiple tags)
-        #[arg(long = "tag")]
+        /// Filter public voices by tag (repeat for multiple tags)
+        #[arg(long = "tag", conflicts_with = "mine")]
         tags: Vec<String>,
-        /// Sort order (score, task_count or created_at)
-        #[arg(long, value_parser = ["score", "task_count", "created_at"])]
+        /// Sort public results
+        #[arg(long, conflicts_with = "mine", value_parser = ["score", "task_count", "created_at"])]
         sort_by: Option<String>,
-        /// Filter by title language code
-        #[arg(long)]
+        /// Filter public voices by title language code
+        #[arg(long, conflicts_with = "mine")]
         title_language: Option<String>,
         /// Page number, starting at 1
         #[arg(long, default_value_t = 1)]
@@ -61,14 +69,21 @@ pub(super) enum Action {
     },
     /// Show a public voice or a workspace voice with --mine
     Get {
+        /// Speaker ID from fa voice list, or fa voice list --mine for a workspace
         id: String,
         #[command(flatten)]
         lookup: Lookup,
     },
-    /// Save a private workspace voice from audio samples or a Voice Design receipt
+    /// Clone recordings or save a Voice Design candidate (private by default)
     #[command(after_long_help = DESIGN_EXAMPLE)]
     Create(Create),
-    /// Edit the title or description of a workspace voice
+    /// Wait for a workspace voice to finish training without creating it again
+    Wait(Wait),
+    /// Edit a voice's title, description, tags, cover or visibility
+    #[command(
+        after_help = "Fields you omit stay unchanged. Repeat --tag to replace all tags or use --clear-tags to remove them.
+Example: fa voice update VOICE_ID --title Narrator --tag narration --json"
+    )]
     Update(Update),
     /// Permanently delete a voice from the selected workspace
     Delete(Delete),
@@ -79,7 +94,7 @@ pub(super) enum Action {
 
 #[derive(Deserialize, Serialize)]
 struct Voice {
-    #[serde(rename(deserialize = "_id"))]
+    #[serde(rename(deserialize = "_id"), alias = "id")]
     id: String,
     title: String,
     languages: Vec<String>,
@@ -167,11 +182,17 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
                     "Use --page 1 or greater and --page-size between 1 and 100.",
                 ));
             }
-            if lookup.mine && author_id.is_some() {
+            if lookup.mine
+                && (author_id.is_some()
+                    || !sources.is_empty()
+                    || !tags.is_empty()
+                    || sort_by.is_some()
+                    || title_language.is_some())
+            {
                 return Err(failure(
                     "invalid_input",
                     2,
-                    "Cannot combine --author-id with --mine.",
+                    "Use --query or --language with --mine. Filters --author-id, --source, --tag, --sort-by and --title-language are public only.",
                 ));
             }
             let mut request = client
@@ -195,10 +216,8 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
                     request = request.query(&[(key, value.trim())]);
                 }
             }
-            if !lookup.mine {
-                for source in sources {
-                    request = request.query(&[("source", source)]);
-                }
+            for source in sources {
+                request = request.query(&[("source", source)]);
             }
             for tag in tags {
                 if tag.trim().is_empty() {
@@ -206,10 +225,9 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
                 }
                 request = request.query(&[("tag", tag.trim())]);
             }
-            let result: Page =
-                auth::checked(lookup.authorize(request, client)?.send(), "List voices")?
-                    .json()
-                    .context("Invalid voice list response")?;
+            let result: Page = auth::checked(lookup.authorize(request)?.send(), "List voices")?
+                .json()
+                .context("Invalid voice list response")?;
             let mut lines = Vec::new();
             for voice in &result.items {
                 ensure!(valid_id(&voice.id), "Invalid voice ID in list response");
@@ -233,12 +251,12 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
                 return Err(failure(
                     "invalid_input",
                     2,
-                    "Use a 32-character hexadecimal voice ID from 'fa voice list'.",
+                    "Use a 32-character hexadecimal voice ID from 'fa voice list'. For an engine, use 'fa models get ID'.",
                 ));
             }
             let id = id.to_ascii_lowercase();
             let request = client.get(format!("{}/{id}", lookup.endpoint(issuer)?));
-            let response = lookup.authorize(request, client)?.send();
+            let response = lookup.authorize(request)?.send();
             if let Ok(res) = &response
                 && (res.status() == StatusCode::NOT_FOUND
                     || (!lookup.mine && res.status() == StatusCode::FORBIDDEN))
@@ -261,7 +279,8 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
             Ok(Output::new(json!(voice), voice.details()))
         }
         Action::Create(args) => workspace::create(args, client, issuer, json_mode),
-        Action::Update(args) => workspace::update(args, client, issuer),
+        Action::Wait(args) => args.execute(client, issuer, json_mode),
+        Action::Update(args) => update::execute(args, client, issuer),
         Action::Delete(args) => workspace::delete(args, client, issuer),
         Action::Design(args) => design::execute(args, client, issuer, json_mode),
     }

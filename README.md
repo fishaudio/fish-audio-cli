@@ -102,7 +102,24 @@ requires a terminal and does not support `--json`.
 If you hear nothing, run `fa doctor audio` for a silent check or
 `fa doctor audio --play` to play a short test chime. Both work offline.
 
-## Find a voice
+## Choose a model and a voice
+
+A **model** is the engine (`--model s3-pro`). A **voice** is the speaker
+(`--voice VOICE_ID`). List speech engines or inspect one without signing in.
+
+```sh
+fa models
+fa models get s3-pro --json
+fa tts models
+fa asr models
+```
+
+For scripts, select an entry in `fa models --json` by `task` and, for ASR,
+`mode` (`file` or `live`). Prefer `is_default` for each task and mode. Check
+`supported_by_cli` and `deprecated` before choosing another engine.
+The CLI adds realtime engines missing
+from the public catalog and marks them with `source: "cli"`. For your team's
+Agent language models, use `fa agent list-llm-models`.
 
 Search public voices without signing in. In the JSON output, choose an ID
 from `items[].id`.
@@ -113,8 +130,8 @@ fa voice list --query narration --language en --page-size 5 --json
 
 Repeat `--source` to match any selected public source. Use `pvc`, `licensed`,
 `voice_design` or `normal`. Combine with `--author-id AUTHOR_ID` to filter by
-author using `items[].author.id`. Workspace searches with `--mine` ignore `--source`
-and cannot use `--author-id`.
+author using `items[].author.id`. Use `fa voice list --mine` for your
+workspace. It accepts `--query`, `--language` and pagination.
 
 ```sh
 fa voice list --source pvc --source licensed --page-size 5 --json
@@ -126,9 +143,27 @@ Replace `VOICE_ID` with your chosen ID to synthesize a new line.
 fa tts "The market opens at nine." --voice VOICE_ID -o market.mp3
 ```
 
-For models you manage, `fa model update VOICE_ID --clear-tags` removes all tags.
-You can include a new title, description or cover in the same request. Omitting
-both `--tag` and `--clear-tags` preserves the current tags.
+## Manage workspace voices
+
+Use a recording you have permission to clone. Voices are private by default.
+
+```sh
+fa voice create --title "Narrator" --audio sample.wav --wait --json
+```
+
+Read `id` on success. If creation succeeded but waiting failed, read
+`error.voice_id` from stderr and resume with `fa voice wait VOICE_ID`.
+Check `fa voice list --mine` before retrying any uncertain creation.
+
+`fa voice update` supports titles, descriptions, covers, visibility and tags.
+Repeat `--tag` to replace tags, use `--clear-tags` to clear them or omit both
+to keep them. Use `--visibility unlist` only if anyone with the link may listen.
+
+**Upgrading to 0.5:** Replace `fa model` with `fa voice` for all voice operations.
+To inspect a private voice, use `fa voice get VOICE_ID --mine`.
+Engine lists expose normalized IDs in `items[].id` and original catalog fields
+in `items[].metadata`. The default source for `fa tts models` is now called
+`catalog`. Omit `--source` to use it.
 
 ## Transcribe a recording
 
@@ -284,7 +319,7 @@ fa api show POST /v1/tts --json
 | --- | --- |
 | Switch teams, check permissions, or top up credit | [Authentication and teams](https://docs.fish.audio/cli/authentication) |
 | Apply a pronunciation dictionary, edit audio, or use Duplex | [Speech generation](https://docs.fish.audio/cli/tts) |
-| Design or clone a private voice | [Voices and models](https://docs.fish.audio/cli/voices) |
+| Design or clone a private voice | [Voices](https://docs.fish.audio/cli/voices) |
 | Follow a live transcript from a microphone or file | [Speech to text](https://docs.fish.audio/cli/asr) |
 | Review draft changes, publish, roll back, or manage calls | [Voice Agents](https://docs.fish.audio/cli/agents) |
 | Test before publishing | [CI and automation](https://docs.fish.audio/cli/ci) |

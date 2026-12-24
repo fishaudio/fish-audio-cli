@@ -37,10 +37,12 @@ use std::{
   fa audit list --help                  Read team audit events
   fa auth token mint --help             Issue a single-use credential
   fa auth revoke-exposed --help         Report exposed keys
-  fa voice list --page-size 3 --json    Discover voice IDs
+  fa models                             Find engine IDs for --model
+  fa models get s3-pro --json           Inspect an engine and its parameters
+  fa voice list --page-size 3 --json    Find speaker IDs for --voice
   fa tts models                         List speech synthesis engines
   fa asr models                         List speech recognition engines
-  fa model create --help                Create a reusable voice model from recordings
+  fa voice create --help                Save a voice from a recording or design
   fa agent call start --help            Place an outbound call
   fa tts --help                         Synthesize, stream, play or export audio
   fa play hello.mp3                     Listen to a local audio file offline
@@ -88,9 +90,13 @@ enum Command {
         #[command(subcommand)]
         action: audio::Action,
     },
-    /// Clone, train, update and delete private voice models via the /model API
-    Model(catalog::Models),
-    /// Browse public voices, design voices and manage workspace voices
+    /// List or inspect speech engines for --model (TTS and ASR)
+    Models(engines::Catalog),
+    /// Find, design, clone and manage speakers for --voice
+    #[command(
+        after_help = "Use an ID from 'fa voice list' with 'fa tts --voice ID'. Add --mine for workspace voices.
+For synthesis or transcription engines, run 'fa models'."
+    )]
     Voice {
         #[command(subcommand)]
         action: voice::Action,
@@ -241,6 +247,7 @@ struct FailureDetails {
     issues: Vec<auth::ValidationIssue>,
     retry_after: Option<String>,
     knowledge_source_id: Option<String>,
+    voice_id: Option<String>,
 }
 
 #[derive(Debug)]
@@ -392,6 +399,20 @@ pub fn run() -> ExitCode {
         .iter()
         .take_while(|s| *s != "--")
         .any(|s| s == "--json" || s == "--jsonl");
+    if argv
+        .iter()
+        .skip(1)
+        .find(|arg| *arg != "--json")
+        .is_some_and(|arg| arg == "model")
+    {
+        let error = failure(
+            "unknown_command",
+            2,
+            "Use 'fa voice' to manage speakers (list, get, create, wait, update, delete, design). Use 'fa models' to list speech engines.",
+        );
+        eprintln!("{}", format_failure(&error, machine_errors).1);
+        return ExitCode::from(2);
+    }
     let matches = match Cli::command()
         .mut_subcommand("agent", agent::commands)
         .try_get_matches_from(argv)
@@ -448,7 +469,7 @@ pub fn run() -> ExitCode {
             action: Billing::TopUp(args),
         } => top_up::execute(args, cli.json).map(Some),
         Command::Dictionary(args) => dictionary::execute(args, cli.json).map(Some),
-        Command::Model(args) => args.execute().map(Some),
+        Command::Models(args) => args.execute().map(Some),
         Command::Asr(args) => asr::execute(args, cli.json),
         Command::Duplex { action } => duplex::execute(action),
         Command::Audio { action } => audio::execute(action, cli.json).map(Some),
@@ -524,6 +545,9 @@ fn format_failure(error: &anyhow::Error, json_errors: bool) -> (u8, String) {
         }
         if let Some(code) = failure.and_then(|e| e.5.as_ref()) {
             err["upstream_code"] = json!(code);
+        }
+        if let Some(id) = failure.and_then(|e| e.6.voice_id.as_ref()) {
+            err["voice_id"] = json!(id);
         }
         if let Some(id) = failure.and_then(|e| e.6.knowledge_source_id.as_ref()) {
             err["knowledge_source_id"] = json!(id);

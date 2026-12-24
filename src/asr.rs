@@ -43,7 +43,7 @@ pub(crate) struct Args {
     /// Language hint, for example en or zh
     #[arg(long)]
     language: Option<String>,
-    /// Model (batch default: transcribe-2-pro, live default: transcribe-stream-2)
+    /// Engine ID from fa asr models (batch default: transcribe-2-pro, live default: transcribe-stream-2)
     #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(crate::engines::ASR_MODELS))]
     model: Option<String>,
     /// Turn detection mode for live ASR (auto, vad or manual; default: auto)
@@ -256,7 +256,10 @@ pub(crate) fn execute(mut args: Args, json_mode: bool) -> Result<Option<Output>>
         ));
     }
     if live {
-        let model = args.model.as_deref().unwrap_or("transcribe-stream-2");
+        let model = args
+            .model
+            .as_deref()
+            .unwrap_or(crate::engines::DEFAULT_LIVE_ASR);
         if model == "transcribe-stream-1" && args.language.is_some() {
             return Err(media::invalid(
                 "Live language hints require transcribe-stream-2.",
@@ -299,7 +302,7 @@ pub(crate) fn execute(mut args: Args, json_mode: bool) -> Result<Option<Output>>
         ));
     }
     args.pro
-        .validate_batch(args.model.as_deref().unwrap_or("transcribe-2-pro"))?;
+        .validate_batch(args.model.as_deref().unwrap_or(crate::engines::DEFAULT_ASR))?;
     if args.jsonl {
         return Err(media::invalid("Use --jsonl with --live or --mic."));
     }
@@ -326,7 +329,10 @@ fn transcribe(
     let result: Transcript = auth::send_once_with_timeout(
         client
             .post(format!("{issuer}/v1/asr"))
-            .header("model", args.model.as_deref().unwrap_or("transcribe-2-pro"))
+            .header(
+                "model",
+                args.model.as_deref().unwrap_or(crate::engines::DEFAULT_ASR),
+            )
             .header("Accept", "application/json")
             .bearer_auth(key)
             .multipart(args.pro.add_to(form)),

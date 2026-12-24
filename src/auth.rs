@@ -164,6 +164,7 @@ impl HttpMeta {
                 issues,
                 retry_after: self.retry_after,
                 knowledge_source_id: self.knowledge_source_id,
+                ..Default::default()
             }
         ))
     }
