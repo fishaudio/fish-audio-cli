@@ -240,6 +240,7 @@ enum Api {
 struct FailureDetails {
     issues: Vec<auth::ValidationIssue>,
     retry_after: Option<String>,
+    knowledge_source_id: Option<String>,
 }
 
 #[derive(Debug)]
@@ -523,6 +524,9 @@ fn format_failure(error: &anyhow::Error, json_errors: bool) -> (u8, String) {
         }
         if let Some(code) = failure.and_then(|e| e.5.as_ref()) {
             err["upstream_code"] = json!(code);
+        }
+        if let Some(id) = failure.and_then(|e| e.6.knowledge_source_id.as_ref()) {
+            err["knowledge_source_id"] = json!(id);
         }
         if let Some(delay) = failure.and_then(|e| e.6.retry_after.as_ref()) {
             // Retry-After can be a delay or an HTTP date. It is not permission to replay a write.

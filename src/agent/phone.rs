@@ -87,12 +87,12 @@ pub(super) fn commands(mut root: Command) -> Command {
             .arg_required_else_help(true);
         for &(short, canonical) in actions {
             let cmd = match (group, short) {
-                ("phone", "buy") => Command::new(short).about("Rent an available US managed number; recurring rental starts on purchase")
+                ("phone", "buy") => Command::new(short).about("Rent an available US managed number (charges a full month upfront)")
                     .arg(arg("number").required(true).value_parser(e164).help("E.164 number from the available inventory"))
                     .arg(arg("label").help("Label for the new number"))
                     .arg(arg("agent").help("Assign incoming calls to this Agent"))
-                    .arg(flag("yes").help("Confirm recurring rental"))
-                    .after_help("Search inventory first with fa agent phone search --country-code US. List owned numbers before retrying a purchase."),
+                    .arg(flag("yes").help("Confirm managed number purchase (full month prepaid upfront; non-refundable on release)"))
+                    .after_help("Managed numbers charge a full month upfront before purchase and renew on the 1st (UTC). Releasing later does not refund prepaid time. SIP imports have no monthly rental fee (see fa agent phone import --help).\nSearch inventory first with fa agent phone search --country-code US. If a purchase times out or fails with an unknown outcome, run fa agent phone list before retrying."),
                 ("phone", "update") => Command::new(short)
                     .about("Rename a number or assign its incoming calls to an Agent")
                     .arg(pos("phone_number_id").help("Owned number ID from fa agent phone list"))
@@ -102,9 +102,9 @@ pub(super) fn commands(mut root: Command) -> Command {
                     .arg(arg("body").value_name("FILE|-").conflicts_with_all(["label", "agent", "unassign"])
                         .help("Complete update payload for advanced settings"))
                     .group(clap::ArgGroup::new("changes").args(["label", "agent", "unassign", "body"]).multiple(true).required(true)),
-                ("phone", "import") => Command::new(short).about("Import your own SIP number and trunk configuration")
+                ("phone", "import") => Command::new(short).about("Import your own SIP number and trunk configuration (no monthly rental fee)")
                     .arg(arg("sip-config").required(true).value_name("FILE|-").help("SIP JSON payload with provider=sip; use a protected file or stdin"))
-                    .after_help("Inspect the SIP fields with: fa api show POST /v1/agent/phone-numbers --schema --json"),
+                    .after_help("Importing your own SIP number has no monthly rental fee. Inspect the SIP fields with: fa api show POST /v1/agent/phone-numbers --schema --json"),
                 ("call", "start") => Command::new(short).about("Call a recipient from an owned number with a published Agent")
                     .arg(arg("agent").required(true).help("Published Agent ID"))
                     .arg(arg("from-number-id").required(true).help("Owned number ID from fa agent phone list"))
@@ -114,7 +114,7 @@ pub(super) fn commands(mut root: Command) -> Command {
                     .after_help("Example: fa agent call start --agent AGENT_ID --from-number-id NUMBER_ID --to +12025550123 --idempotency-key CALL_KEY --json\nUse the returned session_id with fa agent call get SESSION_ID. For advanced overrides use fa agent create-phone-call --body FILE."),
                 _ => root.find_subcommand(canonical).expect("bundled phone command").clone().name(short),
             };
-            let cmd = if matches!(short, "release" | "end") {
+            let cmd = if short == "end" {
                 cmd.arg(flag("yes").help("Confirm this action"))
             } else {
                 cmd
@@ -153,17 +153,8 @@ pub(super) fn resolve(args: &ArgMatches) -> Result<(&str, &ArgMatches)> {
         _ => return Ok((group, m)),
     };
     let (short, m) = m.subcommand().expect("required phone action");
-    match short {
-        "buy" => confirm(
-            m,
-            &format!("Start recurring rental for {}?", required(m, "number")),
-        )?,
-        "release" => confirm(
-            m,
-            &format!("Release owned number {}?", required(m, "phone_number_id")),
-        )?,
-        "end" => confirm(m, &format!("End session {}?", required(m, "session_id")))?,
-        _ => {}
+    if short == "end" {
+        confirm(m, &format!("End session {}?", required(m, "session_id")))?;
     }
     let name = entries
         .iter()

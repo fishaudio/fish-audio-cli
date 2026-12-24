@@ -42,7 +42,8 @@ pub(super) fn configure(cmd: Command, name: &str) -> Command {
         "remove-do-not-call-numbers" | "remove-do-not-call-entry" => "Allow the workspace to call the removed numbers again.",
         "export-campaign" => return cmd.arg(arg("output").short('o').required(true).value_name("FILE")
             .help("Save the CSV to a new file. Keep phone numbers and call analysis private.")),
-        "create-campaign" => return cmd.after_help("Creates a draft without dialing. Use a unique --idempotency-key and reuse it with the same body on retry within 24 hours."),
+        "create-campaign" => return cmd.after_help("Creates a draft without dialing. Include calling_hours (timezone, contact_timezone, windows, excluded_dates) in --body as needed. Use a unique --idempotency-key and reuse it with the same body on retry within 24 hours."),
+        "update-campaign" => return cmd.after_help("Pass fields to update in --body, including calling_hours (timezone, contact_timezone, windows, excluded_dates). While running, calling_hours updates are limited to excluded_dates."),
         _ => return cmd,
     };
     cmd.arg(flag("yes").required(true).help(risk))

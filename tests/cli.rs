@@ -1156,3 +1156,179 @@ fn offline_audio_commands_fail_before_playback_without_an_interactive_terminal()
     }
     assert!(!dir.path().join("config").exists());
 }
+
+fn offline_cli(args: &[&str]) -> std::process::Output {
+    let home = tempfile::tempdir().unwrap();
+    Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+        .env_remove("FISH_API_KEY")
+        .env("FISHAUDIO_CONFIG_DIR", home.path())
+        .env("FISHAUDIO_UPDATE_CHECK", "0")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn command_help_explains_filters_sources_and_costs() {
+    for (path, hints) in [
+        ("model update", &["--clear-tags", "omit"][..]),
+        (
+            "asr",
+            &[
+                "--verbatim",
+                "--diarization-mode",
+                "standard",
+                "pro",
+                "$0.06",
+            ],
+        ),
+        ("voice list", &["--author-id", "--mine"]),
+        (
+            "agent create-knowledge-source",
+            &["--source", "--url", "--refresh-frequency"],
+        ),
+        ("agent update-knowledge-source", &["--refresh-frequency"]),
+        ("agent phone buy", &["full month", "not refund", "--yes"]),
+        (
+            "agent purchase-or-import-phone-number",
+            &["full month", "not refund", "SIP", "--yes"],
+        ),
+        ("agent phone import", &["no monthly rental fee"]),
+        ("agent phone release", &["not refunded", "--yes"]),
+        ("agent release-phone-number", &["not refunded", "--yes"]),
+        ("agent create", &["Realtime mode", "pipeline"]),
+        ("agent update-draft-config", &["Realtime mode", "pipeline"]),
+    ] {
+        let mut args: Vec<_> = path.split_whitespace().collect();
+        args.push("--help");
+        let out = offline_cli(&args);
+        assert!(out.status.success(), "{path}");
+        let help = String::from_utf8(out.stdout).unwrap();
+        for hint in hints {
+            assert!(help.contains(hint), "{path}: missing {hint}");
+        }
+    }
+}
+
+#[test]
+fn invalid_inputs_and_unconfirmed_orders_stop_before_authentication() {
+    for (args, expected) in [
+        (
+            "model update 0123456789abcdef0123456789abcdef --clear-tags --tag calm",
+            2,
+        ),
+        ("voice list --mine --author-id author1", 2),
+        (
+            "asr --live tests/fixtures/tone.mp3 --diarization-mode pro --use-api-key",
+            2,
+        ),
+        (
+            "asr --live tests/fixtures/tone.mp3 --diarize false --diarization-mode pro --use-api-key",
+            2,
+        ),
+        (
+            "asr --live tests/fixtures/tone.mp3 --model transcribe-stream-1 --verbatim false --use-api-key",
+            2,
+        ),
+        (
+            "asr --live tests/fixtures/tone.mp3 --model transcribe-stream-1 --diarize true --diarization-mode standard --use-api-key",
+            2,
+        ),
+        (
+            "asr tests/fixtures/tone.mp3 --diarization-mode pro --use-api-key",
+            2,
+        ),
+        (
+            "asr --live tests/fixtures/tone.mp3 --verbatim true --use-api-key",
+            3,
+        ),
+        (
+            "asr --live tests/fixtures/tone.mp3 --verbatim false --diarize true --diarization-mode pro --use-api-key",
+            3,
+        ),
+        ("agent create-knowledge-source", 2),
+        (
+            "agent create-knowledge-source --url https://example.org --source guide.md",
+            2,
+        ),
+        (
+            "agent create-knowledge-source --source guide.md --refresh-frequency daily",
+            2,
+        ),
+        ("agent update-knowledge-source ks_1", 2),
+        ("asr", 2),
+        ("tts", 2),
+        ("tts --timestamps", 2),
+        ("audio infill", 2),
+        ("voice design", 2),
+    ] {
+        let argv: Vec<_> = args.split_whitespace().chain(["--json"]).collect();
+        let out = offline_cli(&argv);
+        assert_eq!(out.status.code(), Some(expected), "{args}");
+        assert!(out.stdout.is_empty(), "{args}");
+        assert!(serde_json::from_slice::<Value>(&out.stderr).unwrap()["error"]["code"].is_string());
+    }
+    for args in [
+        "agent purchase-or-import-phone-number --body missing.json --json",
+        "agent purchase-or-import-phone-number --body - --json",
+        "agent release-phone-number pn_1 --json",
+    ] {
+        let out = offline_cli(&args.split_whitespace().collect::<Vec<_>>());
+        assert_eq!(out.status.code(), Some(2), "{args}");
+        assert_eq!(
+            serde_json::from_slice::<Value>(&out.stderr).unwrap()["error"]["code"],
+            "confirmation_required"
+        );
+    }
+}
+
+#[test]
+fn catalog_includes_knowledge_refresh_audit_actors_timezones_and_required_bodies() {
+    let show = |method: &str, path: &str| -> Value {
+        let out = offline_cli(&["api", "show", method, path, "--schema", "--json"]);
+        assert!(out.status.success(), "{method} {path}");
+        serde_json::from_slice(&out.stdout).unwrap()
+    };
+    for path in [
+        "/v1/asr",
+        "/v1/tts",
+        "/v1/tts/stream/with-timestamp",
+        "/v1/audio/infill",
+        "/v1/voice-design",
+    ] {
+        assert_eq!(show("POST", path)["body_required"], true, "{path}");
+    }
+    let ks = show("POST", "/v1/agent/knowledge-sources");
+    let web = &ks["request_schema"]["content"]["multipart/form-data"]["properties"];
+    assert!(web.get("url").is_some() && web.get("refresh_frequency").is_some());
+    let responses = &ks["response_schema"]["content"];
+    assert!(responses.get("409").is_some() && responses.get("429").is_some());
+    assert!(
+        responses["201"]["content"]["application/json"]["properties"]
+            .get("source_url")
+            .is_some()
+    );
+    let fields = |path: &str, name: &str| {
+        show("GET", path)["response_schema"]["components"]["schemas"][name]["properties"].clone()
+    };
+    let snapshot = fields(
+        "/v1/agent/agents/{agent_id}/config",
+        "PublicAgentKnowledgeSourceSnapshot",
+    );
+    assert!(snapshot.get("follows_latest").is_some());
+    let actor = fields("/v1/audit-logs", "AuditLogV1Actor");
+    assert!(
+        actor["type"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t == "service_account")
+    );
+    let next = fields("/v1/agent/campaigns", "CampaignNextCall");
+    assert!(next.get("reason").is_some() && next.get("timezone").is_some());
+    let contact = fields(
+        "/v1/agent/campaigns/{campaign_id}/contacts",
+        "CampaignContactEntity",
+    );
+    assert!(contact.get("resolved_timezone").is_some());
+}

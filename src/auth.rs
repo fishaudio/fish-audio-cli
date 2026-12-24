@@ -141,6 +141,7 @@ pub(crate) struct HttpMeta {
     pub(crate) upstream_code: Option<String>,
     pub(crate) required_scope: Option<String>,
     pub(crate) retry_after: Option<String>,
+    knowledge_source_id: Option<String>,
 }
 
 impl HttpMeta {
@@ -161,7 +162,8 @@ impl HttpMeta {
             self.upstream_code,
             super::FailureDetails {
                 issues,
-                retry_after: self.retry_after
+                retry_after: self.retry_after,
+                knowledge_source_id: self.knowledge_source_id,
             }
         ))
     }
@@ -192,6 +194,7 @@ pub(crate) fn extract_headers(headers: &reqwest::header::HeaderMap) -> HttpMeta 
         upstream_code: clean("x-fish-error-code", 64),
         required_scope: clean("x-fish-required-scope", 128),
         retry_after: clean("retry-after", 32),
+        knowledge_source_id: None,
     }
 }
 
@@ -362,7 +365,27 @@ fn check_status(res: Response, step: &str) -> Result<Response> {
         crate::update::notice::record_response();
         return Ok(res);
     }
-    let (meta, body) = error_response(res);
+    let knowledge_source = res.url().path() == "/v1/agent/knowledge-sources";
+    let (mut meta, body) = error_response(res);
+    if knowledge_source
+        && status == reqwest::StatusCode::CONFLICT
+        && let Ok(value) = serde_json::from_slice::<Value>(&body)
+        && value["reason"] == "knowledge_source_url_exists"
+    {
+        meta.upstream_code
+            .get_or_insert_with(|| "knowledge_source_url_exists".into());
+        // This value also appears in a copyable command. Only accept a single, safe ID.
+        if let Some(id) = value["knowledge_source_id"].as_str()
+            && (1..=128).contains(&id.len())
+            && id.as_bytes()[0].is_ascii_alphanumeric()
+            && id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+            && sanitize_diagnostic(id) == id
+        {
+            meta.knowledge_source_id = Some(id.to_owned());
+        }
+    }
     if status.as_u16() == 400
         && serde_json::from_slice::<Value>(&body)
             .ok()
@@ -406,8 +429,21 @@ fn check_status(res: Response, step: &str) -> Result<Response> {
         ("request_failed", 1)
     };
     let mut message = format!("{step}: HTTP {status}.");
-    if let Some(detail) = &detail {
+    if let Some(id) = &meta.knowledge_source_id {
+        append_sentence(
+            &mut message,
+            &format!(
+                "This page already exists. Inspect it with 'fa agent get-knowledge-source {id}' before reusing it."
+            ),
+        );
+    } else if let Some(detail) = &detail {
         append_sentence(&mut message, detail);
+    }
+    if knowledge_source && status == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        append_sentence(
+            &mut message,
+            "Page imports and refreshes share a team limit of 120/minute. Wait, then check 'fa agent list-knowledge-sources' before retrying.",
+        );
     }
     if auth {
         if let Some(scope) = &meta.required_scope {

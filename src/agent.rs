@@ -75,7 +75,7 @@ fn pos(name: &str) -> Arg {
 fn input(message: &str) -> anyhow::Error {
     failure("invalid_input", 2, message)
 }
-const CALL_MODE: &str = "Calls default to pipeline. The realtime preview runs in every language and has been evaluated only in English. Agent tests still use the pipeline.";
+const CALL_MODE: &str = "Calls default to pipeline. Realtime mode runs sessions in every language and uses the agent's voice, prompt and tools; text conversations, agent tests and fallback calls still use the pipeline, and knowledge base documents are not used on realtime calls.";
 
 pub(crate) fn commands(mut root: Command) -> Command {
     root=root.subcommand_required(true).arg_required_else_help(true)
@@ -149,17 +149,57 @@ pub(crate) fn commands(mut root: Command) -> Command {
                     )),
             );
         } else if op.request_types.iter().any(|x| x == "multipart/form-data") {
+            let ks_create = op.command == "create-knowledge-source";
+            let ks_update = op.command == "update-knowledge-source";
             for field in &op.body_fields {
                 let file = matches!(field.as_str(), "file" | "source");
-                cmd = cmd.arg(
-                    arg(field)
-                        .long(field.replace('_', "-"))
-                        .required(file && op.method == "POST")
-                        .help(if file {
-                            "Path to the file to upload"
-                        } else {
-                            "Form field"
-                        }),
+                let mut a = arg(field).long(field.replace('_', "-"));
+                if ks_create || ks_update {
+                    a = match field.as_str() {
+                        "source" if ks_create => a
+                            .conflicts_with("url")
+                            .help("Path to a UTF-8 plain-text or Markdown file (up to 1 MB); conflicts with --url"),
+                        "source" => a.help("Replace content with a UTF-8 plain-text or Markdown file (up to 1 MB)"),
+                        "url" => a
+                            .conflicts_with("source")
+                            .help("Public web page URL to import instead of --source (scheme defaults to https)"),
+                        "refresh_frequency" => a
+                            .value_parser(["off", "daily", "weekly"])
+                            .help("Automatic web page refresh schedule (off, daily or weekly; web sources only)"),
+                        "name" if ks_create => a.help("Display name (defaults to file name or page title)"),
+                        "name" => a.help("New display name"),
+                        "description" => a.help("Short description"),
+                        "folder_id" if ks_create => a.help("Knowledge folder ID in the default workspace, or root for top level"),
+                        "folder_id" => a.help("Move to a knowledge folder ID, or root to remove from its folder"),
+                        "agent_id" => a.help("Create as a private source mounted on this agent's draft (omit for a shared source)"),
+                        _ => a.help("Form field"),
+                    };
+                } else {
+                    a = a.required(file && op.method == "POST").help(if file {
+                        "Path to the file to upload"
+                    } else {
+                        "Form field"
+                    });
+                }
+                cmd = cmd.arg(a);
+            }
+            if ks_create {
+                cmd = cmd.group(
+                    clap::ArgGroup::new("input")
+                        .args(["source", "url"])
+                        .required(true),
+                );
+            } else if ks_update {
+                cmd = cmd.group(
+                    clap::ArgGroup::new("changes")
+                        .args(
+                            op.body_fields
+                                .iter()
+                                .map(String::as_str)
+                                .collect::<Vec<_>>(),
+                        )
+                        .multiple(true)
+                        .required(true),
                 );
             }
         }
@@ -192,8 +232,19 @@ pub(crate) fn commands(mut root: Command) -> Command {
             "create-phone-call" => cmd
                 .arg(phone::confirm_call_arg())
                 .after_help("Example JSON body:\n  {\"agent_id\":\"AGENT_ID\",\"phone_number_id\":\"NUMBER_ID\",\"to_number\":\"+12025550123\"}\nUse a published agent, an owned number, and the recipient's E.164 number.\nThis places a real, billable call. With --body -, pass --yes. In scripts, choose an idempotency key before dialing and keep it with the exact body."),
+            "create-knowledge-source" => cmd.after_help(
+                "Examples:\n  fa agent create-knowledge-source --source guide.md --json\n  fa agent create-knowledge-source --url https://example.com/docs --refresh-frequency weekly --json\n\nPass either --source or --url, not both. Publish after attaching a source or turning automatic refresh on or off. When follows_latest is true, new sessions use refreshed content without another publish.\nPage imports and refreshes share a 120/minute team limit (HTTP 429). Duplicate URLs return HTTP 409 with the existing knowledge_source_id.",
+            ),
+            "update-knowledge-source" => cmd.after_help(
+                "Example:\n  fa agent update-knowledge-source SOURCE_ID --refresh-frequency daily --json\n\nOmitted fields keep their current values. File sources only accept --refresh-frequency off.",
+            ),
             "search-available-phone-numbers" => cmd.after_help("Search inventory: fa agent search-available-phone-numbers --country-code US --area-code 415 --json\nInspect available_phone_numbers, then see fa agent purchase-or-import-phone-number --help for rental."),
-            "purchase-or-import-phone-number" => cmd.after_help("Purchasing a managed number starts a recurring rental. Example JSON body:\n  {\"provider\":\"twilio\",\"phone_number\":\"+12025550123\"}"),
+            "purchase-or-import-phone-number" => cmd
+                .arg(flag("yes").help("Confirm purchase or import without prompting. Required without a terminal and with --body -"))
+                .after_help("Managed numbers (provider=twilio) charge a full month upfront and renew on the 1st (UTC); releasing later does not refund prepaid time. SIP imports (provider=sip) have no monthly rental fee.\nExample JSON body:\n  {\"provider\":\"twilio\",\"phone_number\":\"+12025550123\"}\nIf a request times out or fails with an unknown outcome, check fa agent phone list before retrying."),
+            "release-phone-number" => cmd
+                .arg(flag("yes").help("Confirm permanent release without prompting (prepaid monthly fees are not refunded)"))
+                .after_help("Releasing a phone number is permanent and stops future monthly billing. Prepaid monthly fees are not refunded, and anyone can acquire the number afterwards."),
             _ => cmd,
         };
         root = root.subcommand(cmd);
@@ -691,11 +742,14 @@ fn dispatch_with_prompt(
         return phone::place_call(req, m);
     }
     if op.request_types.iter().any(|s| s == "multipart/form-data") {
+        validate_knowledge_source(name, m)?;
         let mut form = multipart::Form::new();
         for field in &op.body_fields {
             if let Some(v) = value(m, field) {
                 form = if matches!(field.as_str(), "source" | "file") {
                     form.file(field.clone(), v)?
+                } else if field == "url" {
+                    form.text(field.clone(), v.trim().to_owned())
                 } else {
                     form.text(field.clone(), v.to_owned())
                 };
@@ -714,7 +768,22 @@ fn dispatch_with_prompt(
     if name == "export-campaign" {
         return campaign::export(api, req, Path::new(required(m, "output")));
     }
-    let data = decode(api.send(&op.method, req)?)?;
+    let response = if name == "create-knowledge-source" {
+        auth::send_once(
+            req,
+            "Create knowledge source",
+            "Check 'fa agent list-knowledge-sources' before retrying.",
+        )?
+    } else if name == "purchase-or-import-phone-number" {
+        auth::send_once(
+            req,
+            "Purchase or import phone number",
+            "Check owned numbers with 'fa agent phone list' before retrying.",
+        )?
+    } else {
+        api.send(&op.method, req)?
+    };
+    let data = decode(response)?;
     if op.path.starts_with("/v1/agent/campaigns") || op.path.starts_with("/v1/agent/do-not-call") {
         return campaign::result(name, data);
     }
@@ -752,4 +821,49 @@ fn dispatch_with_prompt(
         return versions::publish_output(data, m.get_flag("summary"));
     }
     output_for(name, data)
+}
+
+fn validate_knowledge_source(name: &str, m: &ArgMatches) -> Result<()> {
+    if !matches!(name, "create-knowledge-source" | "update-knowledge-source") {
+        return Ok(());
+    }
+    if name == "create-knowledge-source" {
+        if value(m, "source").is_some() && value(m, "url").is_some() {
+            return Err(input("Pass either --source or --url, not both."));
+        }
+        if let Some(raw) = value(m, "url") {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() || trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+                return Err(input("Supply a valid public web page URL for --url."));
+            }
+            let parsed = if let Some((scheme, _)) = trimmed.split_once("://") {
+                if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+                    return Err(input(
+                        "Use an HTTP or HTTPS URL. Without a scheme, the server assumes HTTPS.",
+                    ));
+                }
+                Url::parse(trimmed)
+            } else {
+                Url::parse(&format!("https://{trimmed}"))
+            };
+            let Ok(parsed) = parsed else {
+                return Err(input("Supply a valid public web page URL for --url."));
+            };
+            if !matches!(parsed.scheme(), "http" | "https")
+                || parsed.host_str().is_none()
+                || !parsed.username().is_empty()
+                || parsed.password().is_some()
+            {
+                return Err(input("Supply a valid public web page URL for --url."));
+            }
+        }
+    }
+    if value(m, "source").is_some()
+        && matches!(value(m, "refresh_frequency"), Some("daily" | "weekly"))
+    {
+        return Err(input(
+            "--refresh-frequency daily or weekly is only supported for web page sources (use off or omit it with --source).",
+        ));
+    }
+    Ok(())
 }

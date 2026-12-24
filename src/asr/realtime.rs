@@ -26,6 +26,7 @@ use tokio::{
 };
 
 fn build_config(args: &Args, sample_rate: u32) -> Value {
+    let model = args.model.as_deref().unwrap_or("transcribe-stream-2");
     let mode = args.turn_mode.as_deref().unwrap_or("auto");
     let mut turn_detection = json!({"mode": mode});
     if let Some(ms) = args.silence_timeout_ms {
@@ -40,11 +41,19 @@ fn build_config(args: &Args, sample_rate: u32) -> Value {
         "ignore_timestamps": !args.timestamps,
         "tag_audio_events": args.pro.tag_audio_events.unwrap_or(false),
     });
-    if let Some(fmt) = &args.pro.text_format {
-        results["text_format"] = json!(fmt);
-    }
-    if let Some(primary) = args.primary_speaker {
-        results["primary_speaker"] = json!(primary);
+    if model == "transcribe-stream-2" {
+        if let Some(fmt) = &args.pro.text_format {
+            results["text_format"] = json!(fmt);
+        }
+        if let Some(verbatim) = args.pro.verbatim {
+            results["verbatim"] = json!(verbatim);
+        }
+        if let Some(primary) = args.primary_speaker {
+            results["primary_speaker"] = json!(primary);
+        }
+        if let Some(diarization_mode) = &args.pro.diarization_mode {
+            results["diarization_mode"] = json!(diarization_mode);
+        }
     }
     let mut config = json!({
         "type": "config",
@@ -427,13 +436,50 @@ mod tests {
     #[test]
     fn build_config_defaults_to_auto_and_forwards_live_options() {
         use clap::Parser;
-        let crate::Command::Asr(args) = crate::Cli::try_parse_from([
-            "fa",
-            "asr",
-            "--live",
-            "tests/fixtures/tone.mp3",
+        let parse = |extra: &[&str]| {
+            let crate::Command::Asr(args) = crate::Cli::try_parse_from(
+                ["fa", "asr", "--live", "tests/fixtures/tone.mp3"]
+                    .into_iter()
+                    .chain(extra.iter().copied()),
+            )
+            .unwrap()
+            .command
+            else {
+                unreachable!()
+            };
+            build_config(&args, 16000)
+        };
+
+        // Defaults keep old behavior: diarize=false, verbatim and diarization_mode omitted (never null).
+        let default_cfg = parse(&[]);
+        assert_eq!(default_cfg["turn_detection"]["mode"], "auto");
+        assert_eq!(default_cfg["results"]["diarize"], false);
+        assert!(default_cfg["results"].get("verbatim").is_none());
+        assert!(default_cfg["results"].get("diarization_mode").is_none());
+
+        // --diarize true alone does not emit diarization_mode.
+        let diarize_only = parse(&["--diarize", "true"]);
+        assert_eq!(diarize_only["results"]["diarize"], true);
+        assert!(diarize_only["results"].get("diarization_mode").is_none());
+
+        // Stream 2 forwards verbatim true/false and diarization_mode standard/pro.
+        for verbatim in ["true", "false"] {
+            let cfg = parse(&["--verbatim", verbatim]);
+            assert_eq!(cfg["results"]["verbatim"], json!(verbatim == "true"));
+        }
+        for mode in ["standard", "pro"] {
+            let cfg = parse(&["--diarize", "true", "--diarization-mode", mode]);
+            assert_eq!(cfg["results"]["diarize"], true);
+            assert_eq!(cfg["results"]["diarization_mode"], mode);
+        }
+
+        let full = parse(&[
             "--diarize",
             "true",
+            "--diarization-mode",
+            "pro",
+            "--verbatim",
+            "false",
             "--tag-audio-events",
             "true",
             "--text-format",
@@ -443,19 +489,208 @@ mod tests {
             "--eager",
             "--keyterm",
             "Fish Audio",
-        ])
-        .unwrap()
-        .command
-        else {
-            unreachable!()
+        ]);
+        assert_eq!(full["turn_detection"]["mode"], "auto");
+        assert_eq!(full["turn_detection"]["eager"], true);
+        assert_eq!(full["results"]["diarize"], true);
+        assert_eq!(full["results"]["diarization_mode"], "pro");
+        assert_eq!(full["results"]["verbatim"], false);
+        assert_eq!(full["results"]["tag_audio_events"], true);
+        assert_eq!(full["results"]["text_format"], "written");
+        assert_eq!(full["results"]["primary_speaker"], true);
+        assert_eq!(full["context"]["terms"], json!(["Fish Audio"]));
+
+        // Legacy transcribe-stream-1 never receives Stream 2 fields.
+        let legacy = parse(&["--model", "transcribe-stream-1"]);
+        assert_eq!(legacy["results"]["diarize"], false);
+        for key in [
+            "verbatim",
+            "diarization_mode",
+            "text_format",
+            "primary_speaker",
+        ] {
+            assert!(legacy["results"].get(key).is_none(), "{key}");
+        }
+    }
+
+    #[tokio::test]
+    async fn startup_frame_delivers_stream2_options_and_never_replays_on_error() {
+        use clap::Parser;
+        let parse_args = |extra: &[&str]| {
+            let crate::Command::Asr(args) = crate::Cli::try_parse_from(
+                ["fa", "asr", "--live", "tests/fixtures/tone.mp3"]
+                    .into_iter()
+                    .chain(extra.iter().copied()),
+            )
+            .unwrap()
+            .command
+            else {
+                unreachable!()
+            };
+            args
         };
+
+        // 1) Stream 2 startup frame with verbatim=false and diarization_mode=pro, draft revisions -> committed.
+        let args = parse_args(&[
+            "--verbatim",
+            "false",
+            "--diarize",
+            "true",
+            "--diarization-mode",
+            "pro",
+        ]);
         let cfg = build_config(&args, 16000);
-        assert_eq!(cfg["turn_detection"]["mode"], "auto");
-        assert_eq!(cfg["turn_detection"]["eager"], true);
-        assert_eq!(cfg["results"]["diarize"], true);
-        assert_eq!(cfg["results"]["tag_audio_events"], true);
-        assert_eq!(cfg["results"]["text_format"], "written");
-        assert_eq!(cfg["results"]["primary_speaker"], true);
-        assert_eq!(cfg["context"]["terms"], json!(["Fish Audio"]));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let issuer = format!("http://{}", listener.local_addr().unwrap());
+        let (_stop, stopped) = watch::channel(false);
+        let worker = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            let mut seen_model = None;
+            let mut ws = tungstenite::accept_hdr(
+                stream,
+                |req: &tungstenite::handshake::server::Request,
+                 resp: tungstenite::handshake::server::Response| {
+                    seen_model = req
+                        .headers()
+                        .get("model")
+                        .and_then(|v| v.to_str().ok())
+                        .map(str::to_owned);
+                    Ok(resp)
+                },
+            )
+            .unwrap();
+            assert_eq!(seen_model.as_deref(), Some("transcribe-stream-2"));
+            let first: Value = rmp_serde::from_slice(&ws.read().unwrap().into_data()).unwrap();
+            assert_eq!(first["type"], "config");
+            assert_eq!(first["results"]["verbatim"], false);
+            assert_eq!(first["results"]["diarize"], true);
+            assert_eq!(first["results"]["diarization_mode"], "pro");
+            ws.send(frame(json!({
+                "type": "session_started",
+                "request_id": "req-s2",
+                "config": {
+                    "model": "transcribe-stream-2",
+                    "results": {
+                        "diarize": true,
+                        "diarization_mode": "pro",
+                        "verbatim": false
+                    }
+                }
+            })))
+            .unwrap();
+            let audio: ClientFrame =
+                rmp_serde::from_slice(&ws.read().unwrap().into_data()).unwrap();
+            assert_eq!(audio.kind, "audio");
+            // Provisional speaker label revises across drafts before final committed turn.
+            ws.send(frame(json!({
+                "type": "draft",
+                "turn_index": 0,
+                "text": "<|speaker:0|> hello",
+                "settled_text": ""
+            })))
+            .unwrap();
+            ws.send(frame(json!({
+                "type": "draft",
+                "turn_index": 0,
+                "text": "<|speaker:1|> hello world",
+                "settled_text": "<|speaker:1|> hello"
+            })))
+            .unwrap();
+            let done_msg: ClientFrame =
+                rmp_serde::from_slice(&ws.read().unwrap().into_data()).unwrap();
+            assert_eq!(done_msg.kind, "audio_done");
+            ws.send(frame(json!({
+                "type": "committed",
+                "turn_index": 0,
+                "audio_start_ms": 0,
+                "audio_end_ms": 40,
+                "text": "<|speaker:1|> Hello world."
+            })))
+            .unwrap();
+            ws.send(frame(json!({
+                "type": "session_done",
+                "stats": {"audio_ms": 40, "turns": 1}
+            })))
+            .unwrap();
+        });
+        let ws = socket::connect(
+            &issuer,
+            "/v1/asr/realtime",
+            "fixture",
+            "transcribe-stream-2",
+            "Realtime ASR",
+        )
+        .await
+        .unwrap();
+        let (tx, rx) = mpsc::channel(1);
+        tx.send(Ok(vec![0; 1280])).await.unwrap();
+        drop(tx);
+        let source = Source {
+            rate: 16000,
+            frames: rx,
+            mic: None,
+        };
+        let mut report = Report::new(true, false, false, false);
+        let out = session(ws, cfg, source, true, &mut report, stopped, None)
+            .await
+            .and_then(|done| report.finish(done, "transcribe-stream-2"))
+            .unwrap()
+            .unwrap();
+        worker.join().unwrap();
+        assert_eq!(out.data["text"], "<|speaker:1|> Hello world.");
+        assert_eq!(out.data["turns"].as_array().unwrap().len(), 1);
+
+        // 2) Legacy transcribe-stream-1 omits Stream 2 fields and fails cleanly on invalid_config without retry.
+        let legacy_args = parse_args(&["--model", "transcribe-stream-1"]);
+        let legacy_cfg = build_config(&legacy_args, 16000);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let issuer = format!("http://{}", listener.local_addr().unwrap());
+        let (_stop2, stopped2) = watch::channel(false);
+        let worker = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(4)))
+                .unwrap();
+            let mut ws = tungstenite::accept(stream).unwrap();
+            let first: Value = rmp_serde::from_slice(&ws.read().unwrap().into_data()).unwrap();
+            assert_eq!(first["type"], "config");
+            assert!(first["results"].get("verbatim").is_none());
+            assert!(first["results"].get("diarization_mode").is_none());
+            ws.send(frame(json!({
+                "type": "error",
+                "code": 400,
+                "error_type": "invalid_config",
+                "message": "Unsupported config option"
+            })))
+            .unwrap();
+            let _ = ws.close(Some(tungstenite::protocol::CloseFrame {
+                code: tungstenite::protocol::frame::coding::CloseCode::Library(4400),
+                reason: "invalid_config".into(),
+            }));
+        });
+        let ws = socket::connect(
+            &issuer,
+            "/v1/asr/realtime",
+            "fixture",
+            "transcribe-stream-1",
+            "Realtime ASR",
+        )
+        .await
+        .unwrap();
+        let (_tx2, rx2) = mpsc::channel(1);
+        let source = Source {
+            rate: 16000,
+            frames: rx2,
+            mic: None,
+        };
+        let mut report = Report::new(true, false, false, false);
+        let err = session(ws, legacy_cfg, source, true, &mut report, stopped2, None)
+            .await
+            .unwrap_err();
+        worker.join().unwrap();
+        assert!(err.to_string().contains("Unsupported config option"));
     }
 }

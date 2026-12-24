@@ -130,16 +130,16 @@ def main():
                 errors.append(f"{key}: query multiplicity changed for {p['name']}")
             if p.get("schema") != {k: v for k, v in schema.items() if k != "title"}:
                 errors.append(f"{key}: schema changed for {p['name']}")
+        if op.get("body_required", False) != body.get("required", False):
+            errors.append(f"{key}: request body requirement changed")
         if key[1].startswith("/v1/agent/") and content:
             schema = next(iter(content.values()))["schema"]
-            if (set(op.get("body_fields", [])) != field_names(spec, schema)
-                    or op.get("body_required", False) != body.get("required", False)):
+            if set(op.get("body_fields", [])) != field_names(spec, schema):
                 errors.append(f"{key}: Agent command body changed")
         for media, details in op.get("input", {}).items():
             schema = body_schema(spec, content.get(media, {}).get("schema", {}))
             if (sorted(details["fields"]) != sorted(schema.get("properties", {}))
-                    or sorted(details["required"]) != sorted(schema.get("required", []))
-                    or op["body_required"] != body.get("required", False)):
+                    or sorted(details["required"]) != sorted(schema.get("required", []))):
                 errors.append(f"{key}: request body changed for {media}")
     if errors:
         sys.exit("\n".join(errors))

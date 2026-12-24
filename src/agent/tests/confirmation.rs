@@ -467,3 +467,197 @@ fn full_batch_accepts_a_hundred_ids_and_deduplicates_before_posting() {
     assert!(run_as(&server, &args, false, |_| panic!()).is_err());
     assert!(server.try_recv().unwrap().is_none());
 }
+
+#[test]
+fn phone_purchase_and_release_prompts_explain_billing_and_cancel_without_submitting() {
+    let temp = tempfile::tempdir().unwrap();
+    let twilio_file = temp.path().join("twilio.json");
+    let sip_file = temp.path().join("sip.json");
+    fs::write(
+        &twilio_file,
+        r#"{"provider":"twilio","phone_number":"+12025550123"}"#,
+    )
+    .unwrap();
+    fs::write(
+        &sip_file,
+        r#"{"provider":"sip","phone_number":"+12025550199"}"#,
+    )
+    .unwrap();
+    let server = Server::http("127.0.0.1:0").unwrap();
+
+    // Grouped and advanced purchase/release commands cancel cleanly on default/no/EOF.
+    for (args, expected_terms) in [
+        (
+            vec!["phone", "buy", "--number", "+12025550123"],
+            vec!["full month", "upfront", "not refund", "SIP"],
+        ),
+        (
+            vec![
+                "purchase-or-import-phone-number",
+                "--body",
+                twilio_file.to_str().unwrap(),
+            ],
+            vec!["full month", "upfront", "not refund", "SIP"],
+        ),
+        (
+            vec![
+                "purchase-or-import-phone-number",
+                "--body",
+                sip_file.to_str().unwrap(),
+            ],
+            vec!["SIP", "no monthly rental fee"],
+        ),
+        (
+            vec!["phone", "release", "pn_1"],
+            vec!["Permanently release", "not refunded"],
+        ),
+        (
+            vec!["release-phone-number", "pn_1"],
+            vec!["Permanently release", "not refunded"],
+        ),
+    ] {
+        for line in ["\n", "n\n", "no\n", ""] {
+            let err = run_as(&server, &args, true, |question| {
+                assert!(question.ends_with("[y/N] "), "{question}");
+                assert!(question.contains("team-1"), "{question}");
+                for term in &expected_terms {
+                    assert!(question.contains(term), "{args:?}: {question}");
+                }
+                Ok(line.into())
+            })
+            .err()
+            .unwrap();
+            assert_eq!(err.to_string(), "Cancelled.");
+        }
+    }
+
+    // Stdin body without --yes fails at preflight before consuming stdin.
+    let err = run_as(
+        &server,
+        &["purchase-or-import-phone-number", "--body", "-"],
+        true,
+        |_| panic!("stdin is reserved for JSON"),
+    )
+    .err()
+    .unwrap();
+    assert_eq!(
+        err.downcast_ref::<crate::Failure>().unwrap().0,
+        "confirmation_required"
+    );
+
+    // Non-interactive buy/release (grouped and advanced) require --yes.
+    for args in [
+        vec!["phone", "buy", "--number", "+12025550123"],
+        vec![
+            "purchase-or-import-phone-number",
+            "--body",
+            twilio_file.to_str().unwrap(),
+        ],
+        vec!["phone", "release", "pn_1"],
+        vec!["release-phone-number", "pn_1"],
+    ] {
+        let err = run_as(&server, &args, false, |_| panic!()).err().unwrap();
+        assert_eq!(
+            err.downcast_ref::<crate::Failure>().unwrap().0,
+            "confirmation_required"
+        );
+    }
+    assert!(server.try_recv().unwrap().is_none());
+
+    // SIP import via grouped command works without --yes (no monthly rental fee) and rejects non-SIP.
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut req = receive(&server, "POST", "/v1/agent/phone-numbers");
+            let body: Value = serde_json::from_reader(req.as_reader()).unwrap();
+            assert_eq!(body["provider"], "sip");
+            req.respond(
+                Reply::from_string(r#"{"phone_number_id":"pn_sip"}"#).with_status_code(201),
+            )
+            .unwrap();
+        });
+        let out = run_as(
+            &server,
+            &[
+                "phone",
+                "import",
+                "--sip-config",
+                sip_file.to_str().unwrap(),
+            ],
+            false,
+            |_| panic!(),
+        )
+        .unwrap();
+        assert_eq!(out.data["phone_number_id"], "pn_sip");
+    });
+    assert!(
+        run_as(
+            &server,
+            &[
+                "phone",
+                "import",
+                "--sip-config",
+                twilio_file.to_str().unwrap()
+            ],
+            false,
+            |_| panic!(),
+        )
+        .is_err()
+    );
+    assert!(server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn phone_purchase_errors_and_timeouts_do_not_retry_and_advise_listing_numbers() {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let args = ["phone", "buy", "--number", "+12025550123", "--yes"];
+    for (status, body, expected_code, expected_exit) in [
+        (
+            402,
+            r#"{"message":"Insufficient credit"}"#,
+            "insufficient_credit",
+            4,
+        ),
+        (
+            403,
+            r#"{"message":"Phone number limit reached"}"#,
+            "authorization_failed",
+            3,
+        ),
+        (
+            409,
+            r#"{"message":"Number already exists"}"#,
+            "request_failed",
+            1,
+        ),
+        (
+            504,
+            r#"{"message":"Gateway timeout"}"#,
+            "outcome_unconfirmed",
+            1,
+        ),
+    ] {
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let req = receive(&server, "POST", "/v1/agent/phone-numbers");
+                req.respond(Reply::from_string(body).with_status_code(status))
+                    .unwrap();
+            });
+            let err = run_as(&server, &args, false, |_| panic!()).err().unwrap();
+            let (exit, raw) = crate::format_failure(&err, true);
+            let parsed: Value = serde_json::from_str(&raw).unwrap();
+            assert_eq!(exit, expected_exit, "status {status}");
+            assert_eq!(parsed["error"]["code"], expected_code);
+            assert_eq!(parsed["error"]["http_status"], status);
+            assert_eq!(parsed["error"]["retryable"], false);
+            if status == 504 {
+                assert!(
+                    parsed["error"]["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("fa agent phone list")
+                );
+            }
+        });
+        assert!(server.try_recv().unwrap().is_none());
+    }
+}
