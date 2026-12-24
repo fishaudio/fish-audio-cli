@@ -24,7 +24,9 @@ fn both_names_share_the_same_interface() {
         vec!["doctor", "audio", "--help"],
         vec!["tts", "models", "--help"],
         vec!["asr", "models", "--help"],
-        vec!["model", "create", "--help"],
+        vec!["models", "--help"],
+        vec!["models", "get", "--help"],
+        vec!["voice", "wait", "--help"],
         vec!["agent", "get-live-config", "--help"],
         vec!["agent", "get-agent-version", "--help"],
         vec!["agent", "publish", "--help"],
@@ -449,7 +451,6 @@ fn workspace_validation_precedes_credentials_and_network() {
     std::fs::write(&output, b"keep").unwrap();
     let id = "abcdef0123456789abcdef0123456789";
     for args in [
-        vec!["delete", id],
         vec!["update", id],
         vec!["update", id, "--title", " "],
         vec!["create", "--title", "Test", "--audio", "missing.wav"],
@@ -623,21 +624,21 @@ fn offline_help_connects_protocols_and_nested_agent_request_types() {
 }
 
 #[test]
-fn model_and_phone_inputs_fail_before_sending_a_request() {
+fn voice_and_phone_inputs_fail_before_sending_a_request() {
     let cases: &[(&[&str], &str)] = &[
         (
             &[
-                "model", "create", "--title", "Voice", "--audio", "one.wav", "--audio", "two.wav",
+                "voice", "create", "--title", "Voice", "--audio", "one.wav", "--audio", "two.wav",
                 "--text", "one",
             ],
-            "one transcript",
+            "one nonempty transcript",
         ),
         (
-            &["model", "update", "0123456789abcdef0123456789abcdef"],
+            &["voice", "update", "0123456789abcdef0123456789abcdef"],
             "at least one",
         ),
         (
-            &["model", "delete", "0123456789abcdef0123456789abcdef"],
+            &["voice", "delete", "0123456789abcdef0123456789abcdef"],
             "--yes",
         ),
         (
@@ -1171,7 +1172,7 @@ fn offline_cli(args: &[&str]) -> std::process::Output {
 #[test]
 fn command_help_explains_filters_sources_and_costs() {
     for (path, hints) in [
-        ("model update", &["--clear-tags", "omit"][..]),
+        ("voice update", &["--clear-tags", "omit"][..]),
         (
             "asr",
             &[
@@ -1214,10 +1215,14 @@ fn command_help_explains_filters_sources_and_costs() {
 fn invalid_inputs_and_unconfirmed_orders_stop_before_authentication() {
     for (args, expected) in [
         (
-            "model update 0123456789abcdef0123456789abcdef --clear-tags --tag calm",
+            "voice update 0123456789abcdef0123456789abcdef --clear-tags --tag calm",
             2,
         ),
         ("voice list --mine --author-id author1", 2),
+        ("voice list --mine --source pvc", 2),
+        ("voice list --mine --tag abc", 2),
+        ("voice list --mine --sort-by score", 2),
+        ("voice list --mine --title-language en", 2),
         (
             "asr --live tests/fixtures/tone.mp3 --diarization-mode pro --use-api-key",
             2,
@@ -1331,4 +1336,104 @@ fn catalog_includes_knowledge_refresh_audit_actors_timezones_and_required_bodies
         "CampaignContactEntity",
     );
     assert!(contact.get("resolved_timezone").is_some());
+}
+
+#[test]
+fn engine_and_voice_commands_are_unambiguous_offline() {
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+            .args(args)
+            .arg("--json")
+            .env_remove("FISH_API_KEY")
+            .output()
+            .unwrap()
+    };
+    let id = "0123456789abcdef0123456789abcdef";
+    let get = run(&["models", "get", "transcribe-stream-2"]);
+    let via_asr = run(&["asr", "models", "transcribe-stream-2"]);
+    assert!(get.status.success() && via_asr.status.success());
+    assert_eq!(get.stdout, via_asr.stdout);
+    let value: Value = serde_json::from_slice(&get.stdout).unwrap();
+    assert_eq!(value["source"], "cli");
+    assert_eq!(value["mode"], "live");
+    assert_eq!(value["is_default"], true);
+    assert!(value["metadata"].is_null());
+    for (args, code, hint) in [
+        (vec!["model", "create"], "unknown_command", "fa voice"),
+        (
+            vec!["--json", "model", "get", id],
+            "unknown_command",
+            "fa models",
+        ),
+        (vec!["models", "get", id], "invalid_input", "fa voice get"),
+        (
+            vec!["voice", "get", "s3-pro"],
+            "invalid_input",
+            "fa models get",
+        ),
+        (
+            vec!["tts", "hello", "--voice", "s3-pro"],
+            "invalid_input",
+            "--model",
+        ),
+        (
+            vec!["voice", "delete", id],
+            "confirmation_required",
+            "--yes",
+        ),
+        (
+            vec!["voice", "wait", id, "--timeout", "0"],
+            "invalid_input",
+            "--timeout",
+        ),
+        (
+            vec![
+                "voice",
+                "create",
+                "--audio",
+                "unused.wav",
+                "--title",
+                "Demo",
+                "--timeout",
+                "30",
+            ],
+            "invalid_input",
+            "--wait",
+        ),
+        (
+            vec![
+                "voice",
+                "update",
+                id,
+                "--workspace",
+                "not-an-id",
+                "--tag",
+                "test",
+            ],
+            "invalid_input",
+            "--workspace",
+        ),
+    ] {
+        let result = run(&args);
+        assert_eq!(result.status.code(), Some(2), "{args:?}");
+        assert!(result.stdout.is_empty());
+        let err: Value = serde_json::from_slice(&result.stderr).unwrap();
+        assert_eq!(err["error"]["code"], code, "{args:?}");
+        assert!(
+            err["error"]["message"].as_str().unwrap().contains(hint),
+            "{err}"
+        );
+    }
+    for (method, path, name) in [
+        ("GET", "/model", "list"),
+        ("GET", "/model/{id}", "get"),
+        ("POST", "/model", "create"),
+        ("PATCH", "/model/{id}", "update"),
+        ("DELETE", "/model/{id}", "delete"),
+    ] {
+        let out = run(&["api", "show", method, path]);
+        assert!(out.status.success());
+        let op: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(op["cli"]["command"], format!("fa voice {name}"));
+    }
 }

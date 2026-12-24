@@ -1,4 +1,4 @@
-use super::{Voice, valid_id};
+use super::{Voice, training, valid_id};
 use crate::auth::send_once;
 use crate::{Output, auth, failure, terminal};
 use anyhow::{Context, Result, ensure};
@@ -11,18 +11,18 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     fs,
-    io::{BufReader, Read},
+    io::{self, BufReader, IsTerminal, Read, Write},
     path::{Path, PathBuf},
 };
 
 #[derive(Args, Default)]
 pub(super) struct Workspace {
     /// Select a workspace within the authenticated team (defaults to its default workspace)
-    #[arg(long)]
-    workspace: Option<String>,
+    #[arg(long, value_parser = crate::parse_id)]
+    pub(super) workspace: Option<String>,
     /// Use FISH_API_KEY instead of the signed-in team
     #[arg(long)]
-    use_api_key: bool,
+    pub(super) use_api_key: bool,
 }
 
 #[derive(Args, Default)]
@@ -38,31 +38,28 @@ pub(super) fn invalid(message: &str) -> anyhow::Error {
     failure("invalid_input", 2, message)
 }
 
-fn bearer(_client: &Client, use_key: bool, scope: &str) -> Result<String> {
-    auth::business_key(
-        use_key,
-        if scope == auth::READ {
-            "models:read"
-        } else {
-            "models:write"
-        },
-    )
-}
-
 impl Workspace {
-    fn authorize(
-        &self,
-        mut request: RequestBuilder,
-        client: &Client,
-        scope: &str,
-    ) -> Result<RequestBuilder> {
+    pub(super) fn key(&self, scope: &str) -> Result<String> {
+        auth::business_key(self.use_api_key, scope)
+    }
+
+    // Recovery instructions must point to the same workspace and key selection.
+    pub(super) fn command(&self, action: &str) -> String {
+        let mut cmd = format!("fa voice {action}");
+        if let Some(ws) = &self.workspace {
+            cmd.push_str(&format!(" --workspace {ws}"));
+        }
+        if self.use_api_key {
+            cmd.push_str(" --use-api-key");
+        }
+        cmd
+    }
+
+    pub(super) fn authorize(&self, mut request: RequestBuilder, key: &str) -> RequestBuilder {
         if let Some(workspace) = &self.workspace {
-            if !valid_id(workspace) {
-                return Err(invalid("Use a 32-character hexadecimal workspace ID."));
-            }
             request = request.header("X-Workspace-Id", workspace);
         }
-        Ok(request.bearer_auth(bearer(client, self.use_api_key, scope)?))
+        request.bearer_auth(key)
     }
 }
 
@@ -78,13 +75,11 @@ impl Lookup {
         }
         Ok(format!("{issuer}/model"))
     }
-    pub(super) fn authorize(
-        &self,
-        request: RequestBuilder,
-        client: &Client,
-    ) -> Result<RequestBuilder> {
+    pub(super) fn authorize(&self, request: RequestBuilder) -> Result<RequestBuilder> {
         if self.mine {
-            self.target.authorize(request, client, auth::READ)
+            Ok(self
+                .target
+                .authorize(request, &self.target.key("models:read")?))
         } else {
             Ok(request)
         }
@@ -93,7 +88,7 @@ impl Lookup {
 
 #[derive(Args)]
 pub(crate) struct Create {
-    /// Name of the private voice
+    /// Name of the new voice
     #[arg(long)]
     title: String,
     /// Audio sample (repeat for multiple recordings)
@@ -120,6 +115,15 @@ pub(crate) struct Create {
     /// Supply tags instead of candidate suggestions (repeat for multiple tags)
     #[arg(long = "tag", value_name = "TAG")]
     tags: Vec<String>,
+    /// Anyone with the link can access an unlisted voice
+    #[arg(long, default_value = "private", value_parser = ["private", "unlist"])]
+    visibility: String,
+    /// Wait for training before returning the voice
+    #[arg(long)]
+    wait: bool,
+    /// Maximum seconds to wait after creation (default 120)
+    #[arg(long, requires = "wait", value_parser = clap::value_parser!(u64).range(1..=3600))]
+    timeout: Option<u64>,
     /// Do not save the signed design audio as a preview
     #[arg(long)]
     no_sample: bool,
@@ -128,27 +132,17 @@ pub(crate) struct Create {
 }
 
 #[derive(Args)]
-pub(crate) struct Update {
-    id: String,
-    #[arg(long)]
-    title: Option<String>,
-    #[arg(long)]
-    description: Option<String>,
-    #[command(flatten)]
-    target: Workspace,
-}
-
-#[derive(Args)]
 pub(crate) struct Delete {
+    #[arg(value_parser=crate::parse_id)]
     id: String,
-    /// Confirm permanent deletion of this voice ID
+    /// Confirm permanent deletion without typing the voice ID (required in scripts)
     #[arg(long)]
     yes: bool,
     #[command(flatten)]
     target: Workspace,
 }
 
-fn voice_url(issuer: &str, id: &str) -> Result<String> {
+pub(super) fn voice_url(issuer: &str, id: &str) -> Result<String> {
     if !valid_id(id) {
         return Err(invalid("Use a 32-character hexadecimal voice ID."));
     }
@@ -300,7 +294,18 @@ fn add_design_sample(form: Form, path: &Path, receipt: DesignReceipt) -> Result<
     Ok(form)
 }
 
+pub(super) fn add_cover(form: Form, path: &Path) -> Result<Form> {
+    if !fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0) {
+        return Err(invalid("Choose a readable, nonempty cover image."));
+    }
+    form.file("cover_image", path)
+        .map_err(|_| invalid("Cannot open the cover image."))
+}
+
 fn create_form(args: Create) -> Result<(Workspace, Form)> {
+    if args.audio.len() > 20 {
+        return Err(invalid("Use at most 20 audio samples."));
+    }
     if args.title.trim().is_empty() {
         return Err(invalid("Supply a nonempty voice title."));
     }
@@ -318,7 +323,11 @@ fn create_form(args: Create) -> Result<(Workspace, Form)> {
             "--no-sample requires --from-design or --signature.",
         ));
     }
-    let mut form = Form::new().text("title", args.title);
+    let mut form = Form::new()
+        .text("type", "tts")
+        .text("train_mode", "fast")
+        .text("visibility", args.visibility)
+        .text("title", args.title);
     let mut description = args.description;
     let mut tags = args.tags;
     if let Some(path) = &args.from_design {
@@ -345,12 +354,7 @@ fn create_form(args: Create) -> Result<(Workspace, Form)> {
         form = form.text("tags", tag.trim().to_owned());
     }
     if let Some(path) = args.cover {
-        if !fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() > 0) {
-            return Err(invalid("Choose a readable, nonempty cover image."));
-        }
-        form = form
-            .file("cover_image", path)
-            .map_err(|_| invalid("Cannot open the cover image."))?;
+        form = add_cover(form, &path)?;
     }
     if args.no_sample {
         form = form.text("generate_sample", "false");
@@ -378,73 +382,65 @@ pub(super) fn create(
     issuer: &str,
     json_mode: bool,
 ) -> Result<Output> {
+    let timeout = args.wait.then_some(args.timeout.unwrap_or(120));
     let (target, form) = create_form(args)?;
-    let request = target.authorize(
-        client
-            .post(format!("{issuer}/oauth/cli/voices"))
-            .multipart(form),
-        client,
-        auth::USE,
-    )?;
-    let _loading = terminal::loading("Creating private voice", json_mode);
-    let voice: Voice = send_once(
-        request,
-        "Create voice",
-        "Check 'fa voice list --mine' before retrying.",
-    )?
-    .json()
-    .context("Could not read the created voice. Check 'fa voice list --mine' before retrying.")?;
-    ensure!(
-        valid_id(&voice.id),
-        "Invalid created voice ID. Check 'fa voice list --mine' before retrying."
-    );
+    let key = target.key("models:write")?;
+    let request = target.authorize(client.post(format!("{issuer}/model")).multipart(form), &key);
+    let loading = terminal::loading("Creating voice", json_mode);
+    let recovery = format!("Check '{}' before retrying.", target.command("list --mine"));
+    let voice: Voice = send_once(request, "Create voice", &recovery)?
+        .json()
+        .with_context(|| format!("Could not read the created voice. {recovery}"))?;
+    ensure!(valid_id(&voice.id), "Invalid created voice ID. {recovery}");
+    drop(loading);
+    if let Some(timeout) = timeout {
+        if !json_mode
+            && io::stderr().is_terminal()
+            && matches!(voice.state.as_str(), "created" | "training")
+        {
+            eprintln!("Created voice {}.", voice.id);
+        }
+        return training::Wait {
+            id: voice.id.clone(),
+            timeout,
+            target,
+        }
+        .run(client, issuer, &key, Some(voice), json_mode);
+    }
     Ok(Output::new(json!(voice), voice.details()))
-}
-
-pub(super) fn update(args: Update, client: &Client, issuer: &str) -> Result<Output> {
-    let url = voice_url(issuer, &args.id)?;
-    if args.title.is_none() && args.description.is_none()
-        || args.title.as_ref().is_some_and(|v| v.trim().is_empty())
-    {
-        return Err(invalid(
-            "Supply a nonempty --title or a --description to update.",
-        ));
-    }
-    let mut fields = serde_json::Map::new();
-    if let Some(title) = args.title {
-        fields.insert("title".into(), title.into());
-    }
-    if let Some(desc) = args.description {
-        fields.insert("description".into(), desc.into());
-    }
-    let req = args
-        .target
-        .authorize(client.patch(url).json(&fields), client, auth::USE)?;
-    send_once(
-        req,
-        "Update voice",
-        "Check the voice with 'fa voice get ID --mine'.",
-    )?;
-    Ok(Output::new(
-        json!({"id":args.id,"status":"updated"}),
-        format!("Updated voice {}", args.id),
-    ))
 }
 
 pub(super) fn delete(args: Delete, client: &Client, issuer: &str) -> Result<Output> {
     let url = voice_url(issuer, &args.id)?;
     if !args.yes {
-        return Err(invalid(
-            "Deleting a voice is permanent. Add --yes to confirm this ID.",
-        ));
+        if !io::stdin().is_terminal() || !io::stderr().is_terminal() {
+            return Err(failure(
+                "confirmation_required",
+                2,
+                "Deleting a voice is permanent. Verify the workspace and voice ID, then add --yes.",
+            ));
+        }
+        let workspace = args.target.workspace.as_deref().unwrap_or("default");
+        eprint!(
+            "Permanently delete voice {} from workspace {workspace}? Type the voice ID to confirm: ",
+            args.id
+        );
+        io::stderr().flush()?;
+        let mut line = String::new();
+        io::stdin().read_line(&mut line)?;
+        if !line.trim().eq_ignore_ascii_case(&args.id) {
+            return Err(invalid("Voice ID does not match. Deletion cancelled."));
+        }
     }
-    let req = args
-        .target
-        .authorize(client.delete(url), client, auth::USE)?;
+    let key = args.target.key("models:write")?;
+    let req = args.target.authorize(client.delete(url), &key);
     send_once(
         req,
         "Delete voice",
-        "Check the voice with 'fa voice get ID --mine'.",
+        &format!(
+            "Check the voice with '{}'.",
+            args.target.command(&format!("get {} --mine", args.id))
+        ),
     )?;
     Ok(Output::new(
         json!({"id":args.id,"status":"deleted"}),
@@ -586,7 +582,7 @@ mod tests {
     #[test]
     fn ambiguous_write_is_not_retryable() {
         let server = Server::http("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/oauth/cli/voices", server.server_addr());
+        let url = format!("http://{}/model", server.server_addr());
         let worker = thread::spawn(move || {
             let req = server.recv().unwrap();
             req.respond(MockResponse::empty(503)).unwrap();

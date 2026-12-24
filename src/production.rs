@@ -60,13 +60,13 @@ pub(crate) struct Tts {
     /// Stream UTF-8 input over WebSocket and return word timings. A newline flushes buffered text
     #[arg(long)]
     live: bool,
-    /// Speech synthesis model
-    #[arg(long, default_value = "s3-pro", value_parser = clap::builder::PossibleValuesParser::new(crate::engines::TTS_MODELS))]
+    /// Speech synthesis engine ID from fa models (or fa tts models)
+    #[arg(long, default_value = crate::engines::DEFAULT_TTS, value_parser = clap::builder::PossibleValuesParser::new(crate::engines::TTS_MODELS))]
     model: String,
     /// Latency-quality trade-off for synthesis
     #[arg(long, default_value = "balanced", value_parser = ["balanced", "low", "normal"])]
     latency: String,
-    /// Reference voice ID (omit to use the service default)
+    /// Speaker ID from fa voice list (omit to use the service default)
     #[arg(long)]
     voice: Option<String>,
     /// Apply a published dictionary version (repeat up to three times, in order)
@@ -255,6 +255,17 @@ impl Tts {
         }
         if self.voice.as_ref().is_some_and(|v| v.trim().is_empty()) {
             return Err(failure("invalid_input", 2, "Provide a nonempty voice ID."));
+        }
+        if let Some(voice) = &self.voice {
+            let id = voice.strip_prefix("fish-audio/").unwrap_or(voice);
+            if crate::engines::TTS_MODELS.contains(&id) || crate::engines::ASR_MODELS.contains(&id)
+            {
+                return Err(failure(
+                    "invalid_input",
+                    2,
+                    "Use --model for a speech engine. For --voice, choose a speaker ID from 'fa voice list'.",
+                ));
+            }
         }
         if self.live || self.options.websocket {
             return timed::Input::open(self, show_prompts).map(Some);
