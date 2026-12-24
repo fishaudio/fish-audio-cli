@@ -112,7 +112,9 @@ fa voice list --query narration --language en --page-size 5 --json
 ```
 
 Repeat `--source` to match any selected public source. Use `pvc`, `licensed`,
-`voice_design` or `normal`. Workspace searches with `--mine` ignore this filter.
+`voice_design` or `normal`. Combine with `--author-id AUTHOR_ID` to filter by
+author using `items[].author.id`. Workspace searches with `--mine` ignore `--source`
+and cannot use `--author-id`.
 
 ```sh
 fa voice list --source pvc --source licensed --page-size 5 --json
@@ -124,6 +126,10 @@ Replace `VOICE_ID` with your chosen ID to synthesize a new line.
 fa tts "The market opens at nine." --voice VOICE_ID -o market.mp3
 ```
 
+For models you manage, `fa model update VOICE_ID --clear-tags` removes all tags.
+You can include a new title, description or cover in the same request. Omitting
+both `--tag` and `--clear-tags` preserves the current tags.
+
 ## Transcribe a recording
 
 Transcription uses API credit. Read `text` for the transcript and `segments`
@@ -131,6 +137,15 @@ for timings in seconds.
 
 ```sh
 fa asr hello.mp3 --timestamps --language en --json
+```
+
+For live streaming on `transcribe-stream-2`, pass `--live` (or `--mic`). Use
+`--verbatim false` to drop fillers and false starts, or add
+`--diarize true --diarization-mode pro` for enhanced speaker separation
+(adds USD 0.06 per session hour, billed by the second until the session ends).
+
+```sh
+fa asr --live hello.mp3 --verbatim false --diarize true --diarization-mode standard --json
 ```
 
 ## Check team usage
@@ -181,12 +196,15 @@ to give a coding assistant these workflows.
 ### Confirming Agent operations
 
 Review the target team and agent before authorizing a change. In a terminal,
-pressing Enter cancels publication, session deletion or a call.
+pressing Enter cancels the action. Unattended scripts using the advanced number
+commands below now need `--yes` too.
 
 | Action | Required confirmation without a terminal |
 | --- | --- |
 | `fa agent publish` | Add `--yes` after approving publication, even with `--body` or `--summary --json`. |
 | `fa agent create-phone-call` or `fa agent call start` | Verify the agent, caller and recipient before adding `--yes`. A real call can incur charges. |
+| `fa agent phone buy` or `fa agent purchase-or-import-phone-number` | Check the full month of rent due up front before passing `--yes`. The separate `fa agent phone import` command imports SIP numbers without rental fees or a confirmation flag. |
+| `fa agent phone release` or `fa agent release-phone-number` | Permanent release stops future billing without refunding prepaid monthly fees. Pass `--yes` after review. |
 | `fa agent delete` | Continue passing `--confirm-name "EXACT_NAME"`. The current name must match exactly. |
 
 To delete session data, first run `fa agent sessions delete SESSION_ID --dry-run --json`.
@@ -204,6 +222,13 @@ human approval in your workflow.
 For calls, save a unique `--idempotency-key` and the exact request before
 sending. If the outcome is unknown, check sessions first. To recover within
 24 hours, use the same key and unchanged request.
+
+## Add a web page to an agent
+
+Use `fa agent create-knowledge-source --url URL --refresh-frequency weekly --json`
+to create a shared source. Save `knowledge_source_id` and [attach it to the draft](https://docs.fish.audio/cli/agents#use-a-web-page-as-a-knowledge-source).
+Choose `off`, `daily` or `weekly`. For a duplicate page, inspect
+`error.knowledge_source_id` before reusing the existing source.
 
 ## Copy a Voice Agent to another team
 

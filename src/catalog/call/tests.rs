@@ -609,3 +609,95 @@ fn token_errors_keep_body_code_and_validation_fields_without_echoing_inputs() {
     assert_eq!(parsed["error"]["errors"][0]["field"], "scopes");
     assert!(!text.contains("private"));
 }
+
+#[test]
+fn audit_logs_preserve_service_account_unknown_actor_types_and_pagination() {
+    let page1 = exchange(
+        &[
+            "GET",
+            "/v1/audit-logs",
+            "--use-api-key",
+            "--query",
+            "limit=2",
+        ],
+        |r| assert_eq!(r.url(), "/v1/audit-logs?limit=2"),
+        200,
+        &json!({
+            "items": [
+                {
+                    "id": "ev-sa",
+                    "created_at": "2026-12-23T12:00:00Z",
+                    "category": "agents",
+                    "action": "publish",
+                    "outcome": "success",
+                    "product": "fish_audio",
+                    "actor": {"type": "service_account", "id": "sa_1"}
+                },
+                {
+                    "id": "ev-future",
+                    "created_at": "2026-12-23T12:01:00Z",
+                    "category": "agents",
+                    "action": "update",
+                    "outcome": "success",
+                    "product": "fish_audio",
+                    "actor": {"type": "future_actor_kind", "id": "fa_1"}
+                }
+            ],
+            "has_more": true,
+            "next_cursor": "cur+next=="
+        })
+        .to_string(),
+    )
+    .unwrap();
+    assert_eq!(page1.data["items"][0]["actor"]["type"], "service_account");
+    assert_eq!(page1.data["items"][1]["actor"]["type"], "future_actor_kind");
+    let human = format_audit(&page1.data);
+    assert!(human.contains("ev-sa") && human.contains("ev-future"));
+    assert!(human.contains("Next cursor: cur+next=="));
+
+    let next_query = format!("cursor={}", page1.data["next_cursor"].as_str().unwrap());
+    let page2 = exchange(
+        &[
+            "GET",
+            "/v1/audit-logs",
+            "--use-api-key",
+            "--query",
+            &next_query,
+        ],
+        |r| assert_eq!(r.url(), "/v1/audit-logs?cursor=cur%2Bnext%3D%3D"),
+        200,
+        r#"{"items":[],"has_more":false,"next_cursor":null}"#,
+    )
+    .unwrap();
+    assert_eq!(page2.data["items"], json!([]));
+    assert_eq!(format_audit(&page2.data), "No audit events found.");
+}
+
+#[test]
+fn generic_public_voice_lookup_combines_author_id_title_source_and_pagination() {
+    exchange(
+        &[
+            "GET",
+            "/model",
+            "--query",
+            "author_id=d8b0991f96b44e489422ca2ddf0bd31d",
+            "--query",
+            "title=Narrator",
+            "--query",
+            "source=pvc",
+            "--query",
+            "page_number=2",
+            "--query",
+            "page_size=5",
+        ],
+        |r| {
+            assert_eq!(
+                r.url(),
+                "/model?author_id=d8b0991f96b44e489422ca2ddf0bd31d&title=Narrator&source=pvc&page_number=2&page_size=5"
+            );
+        },
+        200,
+        r#"{"items":[]}"#,
+    )
+    .unwrap();
+}

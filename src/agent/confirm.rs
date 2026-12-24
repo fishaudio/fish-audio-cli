@@ -3,6 +3,7 @@ use super::*;
 // Fail before credential resolution, remote lookups, or reading a piped body.
 // A JSON input stream must never double as the answer to a prompt.
 pub(super) fn preflight(name: &str, m: &ArgMatches, terminal: bool) -> Result<()> {
+    validate_knowledge_source(name, m)?;
     let stdin_body = m
         .try_get_one::<String>("body")
         .ok()
@@ -11,12 +12,23 @@ pub(super) fn preflight(name: &str, m: &ArgMatches, terminal: bool) -> Result<()
     if terminal && !stdin_body {
         return Ok(());
     }
+    let sip_import = m
+        .try_get_one::<String>("sip-config")
+        .ok()
+        .flatten()
+        .is_some();
     let message = match name {
         "publish" if !m.get_flag("yes") => {
             "Review the agent and draft, then pass --yes to publish without a prompt."
         }
         "create-phone-call" if !m.get_flag("yes") => {
             "Review the agent, caller and destination, then pass --yes to place a billable call without a prompt."
+        }
+        "purchase-or-import-phone-number" if !sip_import && !m.get_flag("yes") => {
+            "Managed numbers charge a full month upfront and releasing does not refund prepaid time (SIP imports have no monthly rental fee). Review the request, then pass --yes without a prompt."
+        }
+        "release-phone-number" if !m.get_flag("yes") => {
+            "Releasing a phone number is permanent and does not refund prepaid monthly fees. Pass --yes without a prompt."
         }
         "delete-agent-sessions" if !m.get_flag("dry-run") && !m.get_flag("yes") => {
             "Preview the session IDs with --dry-run. Pass --yes to permanently delete session data without a prompt."
@@ -126,6 +138,39 @@ pub(super) fn operation(
             }
             format!(
                 "Place a real, billable call with agent {agent:?}{} from number ID {from:?} to {to}?",
+                team()
+            )
+        }
+        "purchase-or-import-phone-number" => {
+            if m.try_get_one::<String>("sip-config")
+                .ok()
+                .flatten()
+                .is_some()
+            {
+                return Ok(());
+            }
+            let body = body.ok_or_else(|| input("Missing phone number payload."))?;
+            let number = body["phone_number"]
+                .as_str()
+                .map(crate::terminal::one_line)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "this phone number".into());
+            if body["provider"] == "sip" {
+                format!(
+                    "Import SIP phone number {number}{} (no monthly rental fee)?",
+                    team()
+                )
+            } else {
+                format!(
+                    "Purchase managed phone number {number}{}? A full month is charged upfront and renews monthly; releasing later does not refund prepaid time (SIP imports have no monthly rental fee).",
+                    team()
+                )
+            }
+        }
+        "release-phone-number" => {
+            let id = required(m, "phone_number_id");
+            format!(
+                "Permanently release phone number {id:?}{}? Prepaid monthly fees are not refunded and the number may be reassigned to someone else.",
                 team()
             )
         }

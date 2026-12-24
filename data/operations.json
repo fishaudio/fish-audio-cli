@@ -2183,12 +2183,16 @@
       "401",
       "403",
       "404",
-      "422"
+      "409",
+      "422",
+      "429"
     ],
     "command": "create-knowledge-source",
     "body_required": true,
     "body_fields": [
       "source",
+      "url",
+      "refresh_frequency",
       "name",
       "description",
       "folder_id",
@@ -2272,6 +2276,7 @@
       "source",
       "name",
       "description",
+      "refresh_frequency",
       "folder_id"
     ]
   },
@@ -4327,7 +4332,8 @@
       "502",
       "503",
       "504"
-    ]
+    ],
+    "body_required": true
   },
   {
     "method": "GET",
@@ -4390,7 +4396,8 @@
       "402",
       "403",
       "503"
-    ]
+    ],
+    "body_required": true
   },
   {
     "method": "GET",
@@ -5153,7 +5160,8 @@
       "403",
       "415",
       "503"
-    ]
+    ],
+    "body_required": true
   },
   {
     "method": "GET",
@@ -5224,7 +5232,8 @@
       "402",
       "403",
       "503"
-    ]
+    ],
+    "body_required": true
   },
   {
     "method": "POST",
@@ -5252,7 +5261,8 @@
       "402",
       "403",
       "503"
-    ]
+    ],
+    "body_required": true
   },
   {
     "method": "GET",

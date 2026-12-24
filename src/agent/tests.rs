@@ -91,7 +91,14 @@ fn every_named_operation_sends_its_declared_arguments() {
                 } else if !op.body_fields.is_empty() {
                     let body = String::from_utf8(bytes).unwrap();
                     for f in &op.body_fields {
-                        assert!(body.contains(&format!("name=\"{f}\"")));
+                        if op.command == "create-knowledge-source" && f == "url" {
+                            continue;
+                        }
+                        assert!(
+                            body.contains(&format!("name=\"{f}\"")),
+                            "{}: {f}",
+                            op.command
+                        );
                     }
                     assert!(body.contains("wire fixture"));
                 } else {
@@ -131,6 +138,8 @@ fn every_named_operation_sends_its_declared_arguments() {
                 op.command.as_str(),
                 "publish"
                     | "create-phone-call"
+                    | "purchase-or-import-phone-number"
+                    | "release-phone-number"
                     | "delete-agent-sessions"
                     | "start-campaign"
                     | "resume-campaign"
@@ -161,10 +170,15 @@ fn every_named_operation_sends_its_declared_arguments() {
                 args.extend(["--body".into(), body.to_owned()]);
             } else {
                 for f in &op.body_fields {
+                    if op.command == "create-knowledge-source" && f == "url" {
+                        continue;
+                    }
                     args.extend([
                         format!("--{}", f.replace('_', "-")),
                         if matches!(f.as_str(), "file" | "source") {
                             path
+                        } else if f == "refresh_frequency" {
+                            "off"
                         } else {
                             "value"
                         }
@@ -1351,4 +1365,490 @@ fn deleted_sessions_remain_visible_with_the_original_timestamp() {
         let list = output_for("list-agent-sessions", json!({"sessions":[row]})).unwrap();
         assert!(list.human.contains("deleted"));
     }
+}
+
+#[test]
+fn web_knowledge_sources_validate_inputs_send_multipart_and_preserve_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let doc = dir.path().join("guide.md");
+    fs::write(&doc, "# Guide\nHello").unwrap();
+    let doc_path = doc.to_str().unwrap();
+    let root = commands(Command::new("agent"));
+
+    // Mutual exclusion, missing input, invalid URLs and file + daily/weekly fail before auth/network.
+    for invalid in [
+        vec!["agent", "create-knowledge-source"],
+        vec![
+            "agent",
+            "create-knowledge-source",
+            "--source",
+            doc_path,
+            "--url",
+            "https://example.com/docs",
+        ],
+        vec!["agent", "create-knowledge-source", "--url", "   "],
+        vec!["agent", "create-knowledge-source", "--url", "not a url"],
+        vec![
+            "agent",
+            "create-knowledge-source",
+            "--url",
+            "ftp://example.com/file",
+        ],
+        vec![
+            "agent",
+            "create-knowledge-source",
+            "--url",
+            "file:///etc/hosts",
+        ],
+        vec![
+            "agent",
+            "create-knowledge-source",
+            "--url",
+            "mailto:user@example.com",
+        ],
+        vec!["agent", "create-knowledge-source", "--url", "https://"],
+        vec![
+            "agent",
+            "create-knowledge-source",
+            "--url",
+            "https://example.com/docs",
+            "--refresh-frequency",
+            "hourly",
+        ],
+        vec![
+            "agent",
+            "create-knowledge-source",
+            "--source",
+            doc_path,
+            "--refresh-frequency",
+            "daily",
+        ],
+        vec![
+            "agent",
+            "create-knowledge-source",
+            "--source",
+            doc_path,
+            "--refresh-frequency",
+            "weekly",
+        ],
+        vec!["agent", "update-knowledge-source", "ks_1"],
+        vec![
+            "agent",
+            "update-knowledge-source",
+            "ks_1",
+            "--source",
+            doc_path,
+            "--refresh-frequency",
+            "daily",
+        ],
+        vec![
+            "agent",
+            "update-knowledge-source",
+            "ks_1",
+            "--refresh-frequency",
+            "hourly",
+        ],
+    ] {
+        let parsed = root.clone().try_get_matches_from(&invalid);
+        if let Ok(m) = parsed {
+            let (name, sub) = m.subcommand().unwrap();
+            assert!(confirm::preflight(name, sub, false).is_err(), "{invalid:?}");
+        }
+    }
+
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let api = local(&server);
+
+    // 1) Create web source with scheme-less URL, weekly refresh and extra fields.
+    let create_op = operations()
+        .iter()
+        .find(|o| o.command == "create-knowledge-source")
+        .unwrap();
+    let parsed = root
+        .clone()
+        .try_get_matches_from([
+            "agent",
+            "create-knowledge-source",
+            "--url",
+            " example.com/docs ",
+            "--refresh-frequency",
+            "weekly",
+            "--name",
+            "Docs",
+            "--description",
+            "Public guide",
+            "--folder-id",
+            "root",
+        ])
+        .unwrap();
+    let (_, m) = parsed.subcommand().unwrap();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut req = server
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            assert_eq!(req.method().as_str(), "POST");
+            assert_eq!(req.url(), "/v1/agent/knowledge-sources");
+            let mut raw = String::new();
+            req.as_reader().read_to_string(&mut raw).unwrap();
+            assert!(raw.contains("name=\"url\"\r\n\r\nexample.com/docs\r\n"));
+            assert!(raw.contains("name=\"refresh_frequency\"\r\n\r\nweekly\r\n"));
+            assert!(raw.contains("name=\"name\"\r\n\r\nDocs\r\n"));
+            assert!(raw.contains("name=\"description\"\r\n\r\nPublic guide\r\n"));
+            assert!(raw.contains("name=\"folder_id\"\r\n\r\nroot\r\n"));
+            assert!(!raw.contains("name=\"source\""));
+            req.respond(
+                Reply::from_string(
+                    json!({
+                        "knowledge_source_id": "ks_web_1",
+                        "source_url": "https://example.com/docs",
+                        "refresh_frequency": "weekly"
+                    })
+                    .to_string(),
+                )
+                .with_status_code(201),
+            )
+            .unwrap();
+        });
+        let out = dispatch(&api, "create-knowledge-source", m, Some(create_op)).unwrap();
+        assert_eq!(out.data["knowledge_source_id"], "ks_web_1");
+        assert_eq!(out.data["refresh_frequency"], "weekly");
+    });
+
+    // 2) File creation still sends multipart file and accepts --refresh-frequency off.
+    let parsed = root
+        .clone()
+        .try_get_matches_from([
+            "agent",
+            "create-knowledge-source",
+            "--source",
+            doc_path,
+            "--refresh-frequency",
+            "off",
+            "--agent-id",
+            "agent_1",
+        ])
+        .unwrap();
+    let (_, m) = parsed.subcommand().unwrap();
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let mut req = server
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            let mut raw = String::new();
+            req.as_reader().read_to_string(&mut raw).unwrap();
+            assert!(raw.contains("name=\"source\"") && raw.contains("# Guide"));
+            assert!(raw.contains("name=\"refresh_frequency\"\r\n\r\noff\r\n"));
+            assert!(raw.contains("name=\"agent_id\"\r\n\r\nagent_1\r\n"));
+            assert!(!raw.contains("name=\"url\""));
+            req.respond(
+                Reply::from_string(r#"{"knowledge_source_id":"ks_file_1"}"#).with_status_code(201),
+            )
+            .unwrap();
+        });
+        let out = dispatch(&api, "create-knowledge-source", m, Some(create_op)).unwrap();
+        assert_eq!(out.data["knowledge_source_id"], "ks_file_1");
+    });
+
+    // 3) Update refresh_frequency (daily/weekly/off) and file replacement without extra fields.
+    let update_op = operations()
+        .iter()
+        .find(|o| o.command == "update-knowledge-source")
+        .unwrap();
+    for freq in ["daily", "weekly", "off"] {
+        let parsed = root
+            .clone()
+            .try_get_matches_from([
+                "agent",
+                "update-knowledge-source",
+                "ks_web_1",
+                "--refresh-frequency",
+                freq,
+                "--name",
+                "Renamed",
+            ])
+            .unwrap();
+        let (_, m) = parsed.subcommand().unwrap();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut req = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(req.method().as_str(), "PATCH");
+                assert_eq!(req.url(), "/v1/agent/knowledge-sources/ks_web_1");
+                let mut raw = String::new();
+                req.as_reader().read_to_string(&mut raw).unwrap();
+                assert!(raw.contains(&format!("name=\"refresh_frequency\"\r\n\r\n{freq}\r\n")));
+                assert!(raw.contains("name=\"name\"\r\n\r\nRenamed\r\n"));
+                assert!(!raw.contains("name=\"source\""));
+                req.respond(Reply::from_string(
+                    json!({"knowledge_source_id":"ks_web_1","refresh_frequency":freq}).to_string(),
+                ))
+                .unwrap();
+            });
+            let out = dispatch(&api, "update-knowledge-source", m, Some(update_op)).unwrap();
+            assert_eq!(out.data["refresh_frequency"], freq);
+        });
+    }
+    assert!(server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn knowledge_source_create_handles_409_and_429_without_retrying() {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let api = local(&server);
+    let root = commands(Command::new("agent"));
+    let create_op = operations()
+        .iter()
+        .find(|o| o.command == "create-knowledge-source")
+        .unwrap();
+    let parsed = root
+        .try_get_matches_from([
+            "agent",
+            "create-knowledge-source",
+            "--url",
+            "https://example.com/docs",
+        ])
+        .unwrap();
+    let (_, m) = parsed.subcommand().unwrap();
+
+    // 409 duplicate URL surfaces existing knowledge_source_id and never retries.
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let req = server
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            req.respond(
+                Reply::from_string(
+                    json!({
+                        "status": 409,
+                        "message": "Knowledge source already exists for this URL",
+                        "reason": "knowledge_source_url_exists",
+                        "knowledge_source_id": "ks_existing_99"
+                    })
+                    .to_string(),
+                )
+                .with_status_code(409)
+                .with_header(tiny_http::Header::from_bytes("x-request-id", "req-409").unwrap()),
+            )
+            .unwrap();
+        });
+        let err = dispatch(&api, "create-knowledge-source", m, Some(create_op))
+            .err()
+            .unwrap();
+        let (exit, raw) = crate::format_failure(&err, true);
+        let parsed: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(exit, 1);
+        assert_eq!(parsed["error"]["http_status"], 409);
+        assert_eq!(parsed["error"]["retryable"], false);
+        assert_eq!(
+            parsed["error"]["upstream_code"],
+            "knowledge_source_url_exists"
+        );
+        assert_eq!(parsed["error"]["request_id"], "req-409");
+        assert_eq!(parsed["error"]["knowledge_source_id"], "ks_existing_99");
+        let msg = parsed["error"]["message"].as_str().unwrap();
+        assert!(msg.contains("ks_existing_99") && msg.contains("get-knowledge-source"));
+    });
+    assert!(server.try_recv().unwrap().is_none());
+
+    // Unrelated conflicts and untrusted IDs must not produce a suggested command.
+    for (reason, id) in [
+        ("other", "ks_unrelated"),
+        ("knowledge_source_url_exists", "ks_invalid && example"),
+        ("knowledge_source_url_exists", "--help"),
+    ] {
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let req = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                req.respond(
+                    Reply::from_string(
+                        json!({"reason": reason, "knowledge_source_id": id, "message": "Conflict"})
+                            .to_string(),
+                    )
+                    .with_status_code(409),
+                )
+                .unwrap();
+            });
+            let err = dispatch(&api, "create-knowledge-source", m, Some(create_op))
+                .err()
+                .unwrap();
+            let (_, text) = crate::format_failure(&err, true);
+            let parsed: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(parsed["error"]["http_status"], 409);
+            assert!(parsed["error"].get("knowledge_source_id").is_none());
+            assert!(!text.contains("get-knowledge-source"));
+        });
+    }
+
+    // 429 rate limit preserves Retry-After, advises waiting, and never retries automatically.
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            let req = server
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            req.respond(
+                Reply::from_string(
+                    json!({"status": 429, "message": "Rate limit exceeded", "reason": "rate_limited"})
+                        .to_string(),
+                )
+                .with_status_code(429)
+                .with_header(tiny_http::Header::from_bytes("Retry-After", "15").unwrap())
+                .with_header(tiny_http::Header::from_bytes("x-request-id", "req-429").unwrap()),
+            )
+            .unwrap();
+        });
+        let err = dispatch(&api, "create-knowledge-source", m, Some(create_op))
+            .err()
+            .unwrap();
+        let (exit, raw) = crate::format_failure(&err, true);
+        let parsed: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(exit, 5);
+        assert_eq!(parsed["error"]["http_status"], 429);
+        assert_eq!(parsed["error"]["retry_after"], "15");
+        assert_eq!(parsed["error"]["request_id"], "req-429");
+        let msg = parsed["error"]["message"].as_str().unwrap();
+        assert!(msg.contains("120/minute") && msg.contains("list-knowledge-sources"));
+    });
+    assert!(server.try_recv().unwrap().is_none());
+}
+
+#[test]
+fn campaign_timezone_updates_and_contact_resolved_timezone_round_trip() {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let api = local(&server);
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("campaign.json");
+    let update_op = operations()
+        .iter()
+        .find(|o| o.command == "update-campaign")
+        .unwrap();
+
+    // Paused DST calling_hours update, running excluded_dates-only update, and null calling_hours.
+    let cases = [
+        (
+            json!({
+                "calling_hours": {
+                    "timezone": "America/New_York",
+                    "contact_timezone": "infer",
+                    "windows": [{"days": ["mon", "tue"], "start": "09:00", "end": "17:00"}],
+                    "excluded_dates": ["2027-03-14", "2027-11-07"]
+                }
+            }),
+            json!({
+                "id": "camp_1",
+                "status": "paused",
+                "calling_hours": {"timezone": "America/New_York", "contact_timezone": "infer"},
+                "next_call": {"at": "2027-03-15T13:00:00Z", "callback": false, "reason": "calling_hours", "timezone": "America/New_York"}
+            }),
+        ),
+        (
+            json!({"calling_hours": {"timezone": "America/New_York", "excluded_dates": ["2027-07-04"]}}),
+            json!({
+                "id": "camp_1",
+                "status": "running",
+                "next_call": {"at": "2027-07-05T13:00:00Z", "callback": false, "reason": "scheduled", "timezone": null}
+            }),
+        ),
+        (
+            json!({"calling_hours": null}),
+            json!({
+                "id": "camp_1",
+                "status": "paused",
+                "calling_hours": null,
+                "next_call": null
+            }),
+        ),
+    ];
+    for (body, reply) in cases {
+        fs::write(&path, body.to_string()).unwrap();
+        let parsed = commands(Command::new("agent"))
+            .try_get_matches_from([
+                "agent",
+                "campaign",
+                "update",
+                "camp_1",
+                "--body",
+                path.to_str().unwrap(),
+            ])
+            .unwrap();
+        let (name, m) = phone::resolve(&parsed).unwrap();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut req = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(req.method().as_str(), "PATCH");
+                assert_eq!(req.url(), "/v1/agent/campaigns/camp_1");
+                assert_eq!(
+                    serde_json::from_reader::<_, Value>(req.as_reader()).unwrap(),
+                    body
+                );
+                req.respond(Reply::from_string(reply.to_string())).unwrap();
+            });
+            let out = dispatch(&api, name, m, Some(update_op)).unwrap();
+            assert_eq!(out.data, reply);
+        });
+    }
+
+    // Contact responses preserve resolved_timezone (both populated and null).
+    for tz in [json!("America/Chicago"), Value::Null] {
+        let contact = json!({"id": "c1", "to_number": "+13125550100", "resolved_timezone": tz});
+        let out = run_fixture(
+            &["agent", "campaign", "contact", "camp_1", "c1"],
+            &[(
+                "GET",
+                "/v1/agent/campaigns/camp_1/contacts/c1",
+                200,
+                contact.clone(),
+            )],
+        )
+        .unwrap();
+        assert_eq!(out.data["resolved_timezone"], tz);
+    }
+}
+
+#[test]
+fn transfer_export_strips_readonly_knowledge_snapshots_including_follows_latest() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("transfer.json");
+    export_fixture(
+        file.to_str().unwrap(),
+        "--draft",
+        json!({
+            "agent_id": "demo",
+            "voice": {"engine": "live3", "live3_fallback": "none"},
+            "knowledge_base": {
+                "enabled": true,
+                "knowledge_source_ids": ["ks_1"],
+                "knowledge_sources": [
+                    {"knowledge_source_id": "ks_1", "follows_latest": true, "content": "private"}
+                ]
+            }
+        }),
+    )
+    .unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert_eq!(
+        saved["transfer"]["body"]["config"]["voice"]["live3_fallback"],
+        "none"
+    );
+    assert!(
+        saved["transfer"]["body"]["config"]["knowledge_base"]
+            .get("knowledge_sources")
+            .is_none()
+    );
+    assert_eq!(
+        saved["transfer"]["dependencies"]["/knowledge_base/knowledge_source_ids/0"]["kind"],
+        "knowledge"
+    );
 }

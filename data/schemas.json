@@ -5937,7 +5937,8 @@
               "deploy_token",
               "system",
               "anonymous",
-              "support"
+              "support",
+              "service_account"
             ],
             "type": "string"
           },
@@ -6708,6 +6709,17 @@
             "default": false,
             "type": "boolean"
           },
+          "resolved_timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "start_at": {
             "anyOf": [
               {
@@ -7250,6 +7262,34 @@
           },
           "callback": {
             "type": "boolean"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "calling_hours",
+                  "redial",
+                  "callback",
+                  "scheduled"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
         "required": [
@@ -10052,6 +10092,10 @@
           "file_name": {
             "default": "",
             "type": "string"
+          },
+          "follows_latest": {
+            "default": false,
+            "type": "boolean"
           },
           "knowledge_source_id": {
             "type": "string"
@@ -13738,7 +13782,51 @@
           "knowledge_source_id": {
             "type": "string"
           },
+          "last_fetched_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "name": {
+            "type": "string"
+          },
+          "next_refresh_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "refresh_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "refresh_frequency": {
+            "default": "off",
+            "enum": [
+              "off",
+              "daily",
+              "weekly"
+            ],
             "type": "string"
           },
           "revision_number": {
@@ -13746,6 +13834,17 @@
           },
           "size_bytes": {
             "type": "integer"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "updated_at": {
             "format": "date-time",
@@ -16214,6 +16313,17 @@
             ],
             "default": null
           },
+          "refresh_frequency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "source": {
             "anyOf": [
               {
@@ -17015,14 +17125,41 @@
             ],
             "default": null
           },
+          "refresh_frequency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "source": {
-            "format": "binary",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "binary",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           }
         },
-        "required": [
-          "source"
-        ],
         "type": "object"
       }
     },
@@ -23474,6 +23611,17 @@
                 "default": false,
                 "type": "boolean"
               },
+              "resolved_timezone": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "start_at": {
                 "anyOf": [
                   {
@@ -24756,7 +24904,51 @@
               "knowledge_source_id": {
                 "type": "string"
               },
+              "last_fetched_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "name": {
+                "type": "string"
+              },
+              "next_refresh_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "refresh_error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "refresh_frequency": {
+                "default": "off",
+                "enum": [
+                  "off",
+                  "daily",
+                  "weekly"
+                ],
                 "type": "string"
               },
               "revision_number": {
@@ -24764,6 +24956,17 @@
               },
               "size_bytes": {
                 "type": "integer"
+              },
+              "source_url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "updated_at": {
                 "format": "date-time",
@@ -32644,7 +32847,51 @@
               "knowledge_source_id": {
                 "type": "string"
               },
+              "last_fetched_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "name": {
+                "type": "string"
+              },
+              "next_refresh_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "refresh_error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "refresh_frequency": {
+                "default": "off",
+                "enum": [
+                  "off",
+                  "daily",
+                  "weekly"
+                ],
                 "type": "string"
               },
               "revision_number": {
@@ -32652,6 +32899,17 @@
               },
               "size_bytes": {
                 "type": "integer"
+              },
+              "source_url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "updated_at": {
                 "format": "date-time",
@@ -39420,7 +39678,51 @@
               "knowledge_source_id": {
                 "type": "string"
               },
+              "last_fetched_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "name": {
+                "type": "string"
+              },
+              "next_refresh_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "refresh_error": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "refresh_frequency": {
+                "default": "off",
+                "enum": [
+                  "off",
+                  "daily",
+                  "weekly"
+                ],
                 "type": "string"
               },
               "revision_number": {
@@ -39428,6 +39730,17 @@
               },
               "size_bytes": {
                 "type": "integer"
+              },
+              "source_url": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "updated_at": {
                 "format": "date-time",
@@ -39578,6 +39891,35 @@
         },
         "description": "Nothing matches the given URI"
       },
+      "409": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "knowledge_source_id": {
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "const": "knowledge_source_url_exists",
+                "type": "string"
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message",
+              "reason",
+              "knowledge_source_id"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request conflict"
+      },
       "422": {
         "content": {
           "application/json": {
@@ -39608,6 +39950,37 @@
           }
         },
         "description": ""
+      },
+      "429": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "The user has sent too many requests in a given amount of time (\"rate limiting\")"
       }
     },
     "POST /v1/agent/phone-calls": {

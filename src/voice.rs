@@ -26,7 +26,7 @@ Without jq, read id from voice.json and pass its value to --voice."#;
 pub(super) enum Action {
     /// Browse public voices or search your workspace with --mine
     #[command(
-        after_long_help = "Find a voice and synthesize with its ID:\n  fa voice list --language zh --page-size 3 --json\n  fa voice list --source pvc --source licensed --sort-by created_at --json\n  fa tts '你好' --voice VOICE_ID -o greeting.mp3\nUse an id from items[].id in the list response."
+        after_long_help = "Find a voice and synthesize with its ID:\n  fa voice list --language zh --page-size 3 --json\n  fa voice list --source pvc --source licensed --sort-by created_at --json\n  fa voice list --author-id AUTHOR_ID --query narrator --page 1 --page-size 10 --json\n  fa tts '你好' --voice VOICE_ID -o greeting.mp3\nUse an id from items[].id in the list response."
     )]
     List {
         #[command(flatten)]
@@ -34,6 +34,9 @@ pub(super) enum Action {
         /// Search voice titles, descriptions and tags
         #[arg(long)]
         query: Option<String>,
+        /// Filter public voices by author ID (cannot be combined with --mine)
+        #[arg(long, conflicts_with = "mine")]
+        author_id: Option<String>,
         /// Filter by language code, e.g. zh or en
         #[arg(long)]
         language: Option<String>,
@@ -94,6 +97,8 @@ struct Voice {
 
 #[derive(Deserialize, Serialize)]
 struct Author {
+    #[serde(default, alias = "_id", skip_serializing_if = "Option::is_none")]
+    id: Option<String>,
     nickname: String,
 }
 
@@ -119,6 +124,7 @@ impl Voice {
         let mut lines = vec![self.title(), format!("ID: {}", self.id)];
         for (label, value) in [
             ("Author", self.author.nickname.as_str()),
+            ("Author ID", self.author.id.as_deref().unwrap_or("")),
             ("Languages", &self.languages.join(", ")),
             ("Tags", &self.tags.join(", ")),
             ("Source", self.source.as_deref().unwrap_or("")),
@@ -145,6 +151,7 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
         Action::List {
             lookup,
             query,
+            author_id,
             language,
             sources,
             tags,
@@ -160,11 +167,19 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
                     "Use --page 1 or greater and --page-size between 1 and 100.",
                 ));
             }
+            if lookup.mine && author_id.is_some() {
+                return Err(failure(
+                    "invalid_input",
+                    2,
+                    "Cannot combine --author-id with --mine.",
+                ));
+            }
             let mut request = client
                 .get(lookup.endpoint(issuer)?)
                 .query(&[("page_number", page), ("page_size", page_size)]);
             for (key, value) in [
                 ("title", query),
+                ("author_id", author_id),
                 ("language", language),
                 ("sort_by", sort_by),
                 ("title_language", title_language),
@@ -174,7 +189,7 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
                         return Err(failure(
                             "invalid_input",
                             2,
-                            "Search and language filters must contain text.",
+                            "Search, author and language filters must contain text.",
                         ));
                     }
                     request = request.query(&[(key, value.trim())]);
@@ -266,6 +281,7 @@ mod tests {
         Action::List {
             lookup: Lookup::default(),
             query: Some("旁白 & calm".into()),
+            author_id: None,
             language: Some("zh".into()),
             tags: vec![],
             sources: if page == 1 {
@@ -364,5 +380,124 @@ mod tests {
             assert_eq!((failure.0, failure.3), ("voice_unavailable", Some(status)));
         }
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn author_id_combines_with_title_sources_and_pagination_and_conflicts_with_mine() {
+        use clap::Parser;
+        assert!(
+            crate::Cli::try_parse_from([
+                "fa",
+                "voice",
+                "list",
+                "--mine",
+                "--author-id",
+                "d8b0991f96b44e489422ca2ddf0bd31d"
+            ])
+            .is_err()
+        );
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let issuer = format!("http://{}", server.server_addr());
+        let client = Client::builder().no_proxy().build().unwrap();
+        let author = "d8b0991f96b44e489422ca2ddf0bd31d";
+        let worker = thread::spawn(move || {
+            let r = server
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+                .unwrap();
+            assert_eq!(r.method().as_str(), "GET");
+            let url = Url::parse("http://localhost")
+                .unwrap()
+                .join(r.url())
+                .unwrap();
+            assert_eq!(url.path(), "/model");
+            let q: std::collections::HashMap<_, _> = url.query_pairs().collect();
+            assert_eq!(q["author_id"], author);
+            assert_eq!(q["title"], "Shared Title");
+            assert_eq!(q["page_number"], "2");
+            assert_eq!(q["page_size"], "5");
+            let sources: Vec<_> = url
+                .query_pairs()
+                .filter(|(k, _)| k == "source")
+                .map(|(_, v)| v.into_owned())
+                .collect();
+            assert_eq!(sources, vec!["pvc", "voice_design"]);
+            let voice = json!({
+                "_id": ID,
+                "title": "Shared Title",
+                "description": "Demo",
+                "author": {"_id": author, "nickname": "Studio"},
+                "tags": ["narration"],
+                "languages": ["en"],
+                "state": "trained",
+                "type": "tts"
+            });
+            r.respond(Response::from_string(
+                json!({"items": [voice], "total": 6, "has_more": false, "total_is_exact": true})
+                    .to_string(),
+            ))
+            .unwrap();
+        });
+        let crate::Command::Voice { action } = crate::Cli::try_parse_from([
+            "fa",
+            "voice",
+            "list",
+            "--author-id",
+            &format!(" {author} "),
+            "--query",
+            "Shared Title",
+            "--source",
+            "pvc",
+            "--source",
+            "voice_design",
+            "--page",
+            "2",
+            "--page-size",
+            "5",
+        ])
+        .unwrap()
+        .command
+        else {
+            unreachable!()
+        };
+        let out = fetch(action, &client, &issuer, true).unwrap();
+        worker.join().unwrap();
+        assert_eq!(out.data["page"], 2);
+        assert_eq!(out.data["page_size"], 5);
+        assert_eq!(out.data["items"][0]["author"]["id"], author);
+        assert_eq!(out.data["items"][0]["author"]["nickname"], "Studio");
+
+        // Blank author_id and mine+author_id fail before any network request.
+        let mut mine_lookup = Lookup::default();
+        mine_lookup.mine = true;
+        for bad in [
+            Action::List {
+                lookup: Lookup::default(),
+                query: None,
+                author_id: Some("   ".into()),
+                language: None,
+                sources: vec![],
+                tags: vec![],
+                sort_by: None,
+                title_language: None,
+                page: 1,
+                page_size: 10,
+            },
+            Action::List {
+                lookup: mine_lookup,
+                query: None,
+                author_id: Some(author.into()),
+                language: None,
+                sources: vec![],
+                tags: vec![],
+                sort_by: None,
+                title_language: None,
+                page: 1,
+                page_size: 10,
+            },
+        ] {
+            let err = fetch(bad, &client, &issuer, true).err().unwrap();
+            assert_eq!(err.downcast_ref::<Failure>().unwrap().0, "invalid_input");
+        }
     }
 }

@@ -16,10 +16,11 @@ use std::path::PathBuf;
   fa asr recording.wav
   fa asr meeting.wav --model transcribe-2-pro --timestamps --diarize true --keyterm Fish --json
   fa asr --live recording.mp3 --language zh
+  fa asr --live recording.mp3 --verbatim false --diarize true --diarization-mode standard
   fa asr --mic --language zh
   fa asr --live recording.wav --jsonl
 
-Batch JSON includes text, segments and available speaker_turns. Use --use-api-key for CI. Live recognition uses the selected team's API credit. Ctrl-C finishes microphone input and collects the final transcript."
+Batch JSON includes text, segments and available speaker_turns. Use --use-api-key for CI. Live recognition uses the selected team's API credit. Disconnected sessions are not replayed automatically. Ctrl-C finishes microphone input and collects the final transcript."
 )]
 pub(crate) struct Args {
     #[command(subcommand)]
@@ -69,10 +70,13 @@ pub(crate) struct Args {
 
 #[derive(Default, PartialEq, clap::Args)]
 struct ProOptions {
-    /// Speaker labels on batch Pro models; add --timestamps for speaker_turns
+    /// Speaker labels (batch Pro: auto, true or false; live transcribe-stream-2: true or false); add --timestamps for speaker_turns
     #[arg(long, value_parser = ["auto","true","false"])]
     diarize: Option<String>,
-    /// Keep emotion and vocal event tags (batch Pro)
+    /// Live Stream 2 only. Requires --diarize true. Pro adds $0.06 per hour, billed by the second until the session ends
+    #[arg(long, value_parser = ["standard", "pro"])]
+    diarization_mode: Option<String>,
+    /// Keep emotion and vocal event tags (batch Pro and live transcribe-stream-2)
     #[arg(long, action = clap::ArgAction::Set)]
     tag_audio_events: Option<bool>,
     /// Exact speaker count (batch Pro)
@@ -84,13 +88,13 @@ struct ProOptions {
     /// Maximum expected speakers (batch Pro)
     #[arg(long, value_parser=clap::value_parser!(u32).range(1..))]
     max_speakers: Option<u32>,
-    /// Render numbers as spoken words or written digits (transcribe-2-pro)
+    /// Render numbers as spoken words or written digits (transcribe-2-pro and live transcribe-stream-2)
     #[arg(long, value_parser=["spoken","written"])]
     text_format: Option<String>,
-    /// Keep fillers and false starts (transcribe-2-pro)
+    /// Keep fillers and false starts (true or false; transcribe-2-pro and live transcribe-stream-2, default: true)
     #[arg(long, action = clap::ArgAction::Set)]
     verbatim: Option<bool>,
-    /// Hint the spelling of a term; repeat for more terms (transcribe-2-pro)
+    /// Hint the spelling of a term; repeat for more terms (transcribe-2-pro and live transcribe-stream-2)
     #[arg(long = "keyterm", visible_alias = "keyterms")]
     keyterms: Vec<String>,
 }
@@ -98,6 +102,11 @@ impl ProOptions {
     fn validate_batch(&self, model: &str) -> Result<()> {
         if self == &Self::default() {
             return Ok(());
+        }
+        if self.diarization_mode.is_some() {
+            return Err(media::invalid(
+                "--diarization-mode requires --live or --mic with transcribe-stream-2.",
+            ));
         }
         if !matches!(model, "transcribe-1-pro" | "transcribe-2-pro") {
             return Err(media::invalid(
@@ -148,22 +157,24 @@ impl ProOptions {
         if self == &Self::default() {
             return Ok(());
         }
-        if self.num_speakers.is_some()
-            || self.min_speakers.is_some()
-            || self.max_speakers.is_some()
-            || self.verbatim.is_some()
+        if self.num_speakers.is_some() || self.min_speakers.is_some() || self.max_speakers.is_some()
         {
             return Err(media::invalid(
-                "--num-speakers, --min-speakers, --max-speakers and --verbatim are batch-only options.",
+                "--num-speakers, --min-speakers and --max-speakers are batch-only options.",
             ));
         }
         if model != "transcribe-stream-2" {
             return Err(media::invalid(
-                "Live --diarize, --tag-audio-events, --text-format and --keyterm require transcribe-stream-2.",
+                "Live --diarize, --diarization-mode, --tag-audio-events, --text-format, --verbatim and --keyterm require transcribe-stream-2.",
             ));
         }
         if self.diarize.as_deref() == Some("auto") {
             return Err(media::invalid("Live --diarize accepts true or false."));
+        }
+        if self.diarization_mode.is_some() && self.diarize.as_deref() != Some("true") {
+            return Err(media::invalid(
+                "--diarization-mode requires --diarize true.",
+            ));
         }
         if self.keyterms.len() > 100
             || self
@@ -543,5 +554,35 @@ mod tests {
         .unwrap();
         assert_eq!(out.data["text"], "ok");
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn live_verbatim_and_diarization_mode_validate_models_and_conflicts() {
+        for verbatim in [true, false] {
+            let opts = ProOptions {
+                verbatim: Some(verbatim),
+                ..Default::default()
+            };
+            assert!(opts.validate_batch("transcribe-2-pro").is_ok());
+            assert!(opts.validate_batch("transcribe-1-pro").is_err());
+            assert!(opts.validate_batch("transcribe-1").is_err());
+            assert!(opts.validate_live("transcribe-stream-2").is_ok());
+            assert!(opts.validate_live("transcribe-stream-1").is_err());
+        }
+        for mode in ["standard", "pro"] {
+            for diarize in [None, Some("false"), Some("auto"), Some("true")] {
+                let opts = ProOptions {
+                    diarize: diarize.map(str::to_owned),
+                    diarization_mode: Some(mode.into()),
+                    ..Default::default()
+                };
+                assert_eq!(
+                    opts.validate_live("transcribe-stream-2").is_ok(),
+                    diarize == Some("true")
+                );
+                assert!(opts.validate_live("transcribe-stream-1").is_err());
+                assert!(opts.validate_batch("transcribe-2-pro").is_err());
+            }
+        }
     }
 }
