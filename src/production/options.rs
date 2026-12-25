@@ -48,10 +48,10 @@ pub(super) struct Options {
     /// Exact transcript of the corresponding --reference-audio
     #[arg(long, value_name = "TEXT")]
     reference_text: Vec<String>,
-    /// Speaking speed multiplier (0.5 to 2.0)
+    /// Speaking speed multiplier (0.5 to 2.0, free models require 1)
     #[arg(long)]
     speed: Option<f64>,
-    /// Volume adjustment in dB (-20.0 to 20.0)
+    /// Volume adjustment in dB (-20.0 to 20.0, free models require 0)
     #[arg(long, allow_hyphen_values = true)]
     volume: Option<f64>,
     /// Normalize output loudness
@@ -111,6 +111,18 @@ impl Payload {
     }
 }
 impl Options {
+    pub(super) fn check_free_prosody(&self) -> Result<()> {
+        // Match the gateway's tolerance for both HTTP and WebSocket requests.
+        const TOLERANCE: f64 = 1e-6;
+        let custom = |value: f64| !value.is_finite() || value.abs() > TOLERANCE;
+        if self.speed.is_some_and(|speed| custom(speed - 1.0)) || self.volume.is_some_and(custom) {
+            return Err(invalid(
+                "Free models require --speed 1 and --volume 0. Omit both options or set them to these defaults.",
+            ));
+        }
+        Ok(())
+    }
+
     pub(super) fn preview_voice<'a>(&self, voice: Option<&'a str>) -> Option<&'a str> {
         voice.or_else(|| (!self.reference_audio.is_empty()).then_some("inline-reference"))
     }

@@ -318,6 +318,53 @@ fn tts_inputs_and_stdout_errors_are_checked_before_synthesis() {
             "",
             "invalid_input",
         ),
+        (
+            vec!["hello", "--model", "s3-pro-free", "--speed", "1.1"],
+            "",
+            "invalid_input",
+        ),
+        (
+            vec![
+                "hello",
+                "--model",
+                "s2.1-pro-free",
+                "--volume",
+                "-2",
+                "--websocket",
+            ],
+            "",
+            "invalid_input",
+        ),
+        (
+            vec!["hello", "--model", "s3-pro-free", "--volume", "1", "--live"],
+            "",
+            "invalid_input",
+        ),
+        (
+            vec![
+                "hello",
+                "--model",
+                "s2.1-pro-free",
+                "--volume",
+                "0",
+                "--speed",
+                "1",
+            ],
+            "",
+            "api_key_required",
+        ),
+        (
+            vec!["hello", "--model", "s3-pro-free", "--volume", "0.0000001"],
+            "",
+            "api_key_required",
+        ),
+        (
+            vec![
+                "hello", "--model", "s3-pro", "--volume", "-3", "--speed", "1.1",
+            ],
+            "",
+            "api_key_required",
+        ),
         (vec!["hello", "-o", "-"], "", "output_conflict"),
     ] {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_fishaudio"));

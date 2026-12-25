@@ -239,12 +239,15 @@ impl Tts {
     }
 
     fn resolve_input(&mut self, show_prompts: bool) -> Result<Option<timed::Input>> {
-        if self.latency == "low" && matches!(self.model.as_str(), "s3-pro-free" | "s2.1-pro-free") {
-            return Err(failure(
-                "invalid_input",
-                2,
-                "The free tier does not support low latency. Choose balanced or normal, or use a paid model.",
-            ));
+        if matches!(self.model.as_str(), "s3-pro-free" | "s2.1-pro-free") {
+            self.options.check_free_prosody()?;
+            if self.latency == "low" {
+                return Err(failure(
+                    "invalid_input",
+                    2,
+                    "The free tier does not support low latency. Choose balanced or normal, or use a paid model.",
+                ));
+            }
         }
         if self.dictionaries.len() > 3 {
             return Err(failure(

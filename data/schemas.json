@@ -7592,6 +7592,32 @@
         ],
         "type": "object"
       },
+      "ErrorMessage": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "status": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "message"
+        ],
+        "type": "object"
+      },
       "IntegrationConnectionUsedByAgent": {
         "properties": {
           "agent_id": {
@@ -8205,6 +8231,26 @@
           "shared_count",
           "task_count",
           "author"
+        ],
+        "type": "object"
+      },
+      "ModelProtectedNameError": {
+        "properties": {
+          "code": {
+            "const": "protected_name",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "name"
         ],
         "type": "object"
       },
@@ -16376,417 +16422,6 @@
       }
     },
     "POST /model": {
-      "application/json": {
-        "properties": {
-          "cover_image": {
-            "anyOf": [
-              {
-                "format": "binary",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "enhance_audio_quality": {
-            "default": true,
-            "type": "boolean"
-          },
-          "generate_sample": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "tags": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "texts": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "maxItems": 20,
-                "type": "array"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "title": {
-            "type": "string"
-          },
-          "train_mode": {
-            "const": "fast",
-            "type": "string"
-          },
-          "type": {
-            "const": "tts",
-            "type": "string"
-          },
-          "visibility": {
-            "default": "private",
-            "enum": [
-              "public",
-              "unlist",
-              "private"
-            ],
-            "type": "string"
-          },
-          "voice_design_signatures": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "voices": {
-            "anyOf": [
-              {
-                "items": {
-                  "format": "binary",
-                  "type": "string"
-                },
-                "maxItems": 20,
-                "minItems": 1,
-                "type": "array"
-              },
-              {
-                "format": "binary",
-                "type": "string"
-              }
-            ]
-          }
-        },
-        "required": [
-          "type",
-          "title",
-          "train_mode",
-          "voices"
-        ],
-        "type": "object"
-      },
-      "application/msgpack": {
-        "properties": {
-          "cover_image": {
-            "anyOf": [
-              {
-                "format": "binary",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "enhance_audio_quality": {
-            "default": true,
-            "type": "boolean"
-          },
-          "generate_sample": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "tags": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "texts": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "maxItems": 20,
-                "type": "array"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "title": {
-            "type": "string"
-          },
-          "train_mode": {
-            "const": "fast",
-            "type": "string"
-          },
-          "type": {
-            "const": "tts",
-            "type": "string"
-          },
-          "visibility": {
-            "default": "private",
-            "enum": [
-              "public",
-              "unlist",
-              "private"
-            ],
-            "type": "string"
-          },
-          "voice_design_signatures": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "voices": {
-            "anyOf": [
-              {
-                "items": {
-                  "format": "binary",
-                  "type": "string"
-                },
-                "maxItems": 20,
-                "minItems": 1,
-                "type": "array"
-              },
-              {
-                "format": "binary",
-                "type": "string"
-              }
-            ]
-          }
-        },
-        "required": [
-          "type",
-          "title",
-          "train_mode",
-          "voices"
-        ],
-        "type": "object"
-      },
-      "application/x-www-form-urlencoded": {
-        "properties": {
-          "cover_image": {
-            "anyOf": [
-              {
-                "format": "binary",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "enhance_audio_quality": {
-            "default": true,
-            "type": "boolean"
-          },
-          "generate_sample": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "tags": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "texts": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "maxItems": 20,
-                "type": "array"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "title": {
-            "type": "string"
-          },
-          "train_mode": {
-            "const": "fast",
-            "type": "string"
-          },
-          "type": {
-            "const": "tts",
-            "type": "string"
-          },
-          "visibility": {
-            "default": "private",
-            "enum": [
-              "public",
-              "unlist",
-              "private"
-            ],
-            "type": "string"
-          },
-          "voice_design_signatures": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null
-          },
-          "voices": {
-            "anyOf": [
-              {
-                "items": {
-                  "format": "binary",
-                  "type": "string"
-                },
-                "maxItems": 20,
-                "minItems": 1,
-                "type": "array"
-              },
-              {
-                "format": "binary",
-                "type": "string"
-              }
-            ]
-          }
-        },
-        "required": [
-          "type",
-          "title",
-          "train_mode",
-          "voices"
-        ],
-        "type": "object"
-      },
       "multipart/form-data": {
         "properties": {
           "cover_image": {
@@ -35010,6 +34645,21 @@
         },
         "description": "Document created, URL follows"
       },
+      "400": {
+        "content": {
+          "application/json": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorMessage"
+              },
+              {
+                "$ref": "#/components/schemas/ModelProtectedNameError"
+              }
+            ]
+          }
+        },
+        "description": "Bad request syntax or unsupported method"
+      },
       "401": {
         "content": {
           "application/json": {
@@ -35071,6 +34721,157 @@
           }
         },
         "description": "Request forbidden -- authorization will not help"
+      },
+      "404": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Nothing matches the given URI"
+      },
+      "408": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request timed out; try again later"
+      },
+      "413": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Entity is too large"
+      },
+      "415": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Entity body in unsupported format"
+      },
+      "422": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "errors": {
+                "items": {
+                  "$ref": "#/components/schemas/ValidationErrorItem"
+                },
+                "type": "array"
+              },
+              "message": {
+                "type": "string"
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message",
+              "errors"
+            ],
+            "type": "object"
+          }
+        },
+        "description": ""
       },
       "503": {
         "content": {

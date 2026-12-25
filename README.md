@@ -102,6 +102,10 @@ requires a terminal and does not support `--json`.
 If you hear nothing, run `fa doctor audio` for a silent check or
 `fa doctor audio --play` to play a short test chime. Both work offline.
 
+The free models `s3-pro-free` and `s2.1-pro-free` require speed 1 and volume
+0 dB. Leave both options out to use those defaults. Other values fail
+locally with `invalid_input` before synthesis.
+
 ## Choose a model and a voice
 
 A **model** is the engine (`--model s3-pro`). A **voice** is the speaker
@@ -154,6 +158,9 @@ fa voice create --title "Narrator" --audio sample.wav --wait --json
 Read `id` on success. If creation succeeded but waiting failed, read
 `error.voice_id` from stderr and resume with `fa voice wait VOICE_ID`.
 Check `fa voice list --mine` before retrying any uncertain creation.
+For raw `POST /model` calls, use `--file voices=sample.wav` once per file
+and `--field` for text. HTTP 415 rejects the upload before creation.
+Correct the encoding to multipart/form-data before submitting again.
 
 `fa voice update` supports titles, descriptions, covers, visibility and tags.
 Repeat `--tag` to replace tags, use `--clear-tags` to clear them or omit both
