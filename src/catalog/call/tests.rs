@@ -168,6 +168,25 @@ fn token_mint_and_anonymous_revocation_submit_once() {
 }
 
 #[test]
+fn voice_creation_rejects_json_before_reading_files_or_credentials() {
+    let (call, op) = args(&["POST", "/model", "--use-api-key", "--body", "missing.json"]);
+    assert_eq!(op["request_types"], json!(["multipart/form-data"]));
+    assert!(op["responses"].as_array().unwrap().contains(&json!("415")));
+    let err = call
+        .call_at(
+            &op,
+            &Client::new(),
+            Url::parse("http://127.0.0.1:1").unwrap(),
+            || panic!("unexpected key access"),
+        )
+        .err()
+        .unwrap();
+    let (exit, text) = crate::format_failure(&err, true);
+    assert_eq!(exit, 2);
+    assert!(text.contains("--file voices="));
+}
+
+#[test]
 fn multipart_transmits_binary_samples_and_text() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     file.write_all(b"fixture-wave").unwrap();
@@ -295,7 +314,21 @@ fn every_general_operation_dispatches_its_template_and_propagates_errors() {
             arguments.push("--yes".into());
         }
         let mut file = tempfile::NamedTempFile::new().unwrap();
-        if op["body_required"] == true {
+        if op["body_required"] == true && op["input"]["application/json"].is_null() {
+            file.write_all(b"fixture-wave").unwrap();
+            for name in op["input"]["multipart/form-data"]["required"]
+                .as_array()
+                .unwrap()
+            {
+                let name = name.as_str().unwrap();
+                if matches!(name, "voices" | "cover_image") {
+                    arguments
+                        .extend(["--file".into(), format!("{name}={}", file.path().display())]);
+                } else {
+                    arguments.extend(["--field".into(), format!("{name}=fixture")]);
+                }
+            }
+        } else if op["body_required"] == true {
             let mut body = json!({});
             for field in op["input"]["application/json"]["required"]
                 .as_array()

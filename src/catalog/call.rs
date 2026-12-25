@@ -141,6 +141,11 @@ impl Call {
         if let Some(path) = &self.body {
             let schema = &op["input"]["application/json"];
             if schema.is_null() {
+                if self.path == "/model" && op["method"] == "POST" {
+                    return Err(invalid(
+                        "Voice creation requires multipart input. Use 'fa voice create' or --file voices=sample.wav with --field for text fields.",
+                    ));
+                }
                 return Err(invalid("This operation does not accept a JSON body."));
             }
             let data = crate::read_json(path).map_err(|_| {

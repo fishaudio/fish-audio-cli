@@ -289,41 +289,22 @@
     "summary": "Create Model for Users via API",
     "parameters": [],
     "request_types": [
-      "application/json",
-      "application/msgpack",
-      "application/x-www-form-urlencoded",
       "multipart/form-data"
     ],
     "responses": [
       "201",
+      "400",
       "401",
       "403",
+      "404",
+      "408",
+      "413",
+      "415",
+      "422",
       "503"
     ],
     "body_required": true,
     "input": {
-      "application/json": {
-        "fields": [
-          "visibility",
-          "type",
-          "title",
-          "description",
-          "cover_image",
-          "train_mode",
-          "voices",
-          "texts",
-          "voice_design_signatures",
-          "tags",
-          "enhance_audio_quality",
-          "generate_sample"
-        ],
-        "required": [
-          "type",
-          "title",
-          "train_mode",
-          "voices"
-        ]
-      },
       "multipart/form-data": {
         "fields": [
           "visibility",
