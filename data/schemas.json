@@ -7592,6 +7592,32 @@
         ],
         "type": "object"
       },
+      "ErrorMessage": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "status": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "message"
+        ],
+        "type": "object"
+      },
       "IntegrationConnectionUsedByAgent": {
         "properties": {
           "agent_id": {
@@ -8205,6 +8231,26 @@
           "shared_count",
           "task_count",
           "author"
+        ],
+        "type": "object"
+      },
+      "ModelProtectedNameError": {
+        "properties": {
+          "code": {
+            "const": "protected_name",
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "name"
         ],
         "type": "object"
       },
@@ -34602,30 +34648,14 @@
       "400": {
         "content": {
           "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ErrorMessage"
               },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
+              {
+                "$ref": "#/components/schemas/ModelProtectedNameError"
               }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
+            ]
           }
         },
         "description": "Bad request syntax or unsupported method"
