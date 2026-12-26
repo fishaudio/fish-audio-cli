@@ -265,6 +265,13 @@ For calls, save a unique `--idempotency-key` and the exact request before
 sending. If the outcome is unknown, check sessions first. To recover within
 24 hours, use the same key and unchanged request.
 
+If Live 3 rejects setup (HTTP 422), check the agent language and voice before
+trying again. With `--json`, look for `error.upstream_code=live3_setup_unsupported`,
+the known causes in `error.reasons` when available, and `error.next_action`.
+For an existing session, `fa agent call get SESSION_ID` explains a Live 3
+refusal separately from a successful fallback. Never redial automatically.
+Confirm the recipient and get fresh approval for another call.
+
 ## Add a web page to an agent
 
 Use `fa agent create-knowledge-source --url URL --refresh-frequency weekly --json`

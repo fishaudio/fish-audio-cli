@@ -245,6 +245,8 @@ enum Api {
 #[derive(Debug, Default)]
 struct FailureDetails {
     issues: Vec<auth::ValidationIssue>,
+    reasons: Vec<&'static str>,
+    next_action: Option<String>,
     retry_after: Option<String>,
     knowledge_source_id: Option<String>,
     voice_id: Option<String>,
@@ -545,6 +547,14 @@ fn format_failure(error: &anyhow::Error, json_errors: bool) -> (u8, String) {
         }
         if let Some(code) = failure.and_then(|e| e.5.as_ref()) {
             err["upstream_code"] = json!(code);
+        }
+        if let Some(details) = failure.map(|e| &e.6) {
+            if !details.reasons.is_empty() {
+                err["reasons"] = json!(details.reasons);
+            }
+            if let Some(action) = &details.next_action {
+                err["next_action"] = json!(action);
+            }
         }
         if let Some(id) = failure.and_then(|e| e.6.voice_id.as_ref()) {
             err["voice_id"] = json!(id);

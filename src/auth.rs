@@ -366,8 +366,15 @@ fn check_status(res: Response, step: &str) -> Result<Response> {
         crate::update::notice::record_response();
         return Ok(res);
     }
+    let agent_rejection = status.as_u16() == 422 && res.url().path().starts_with("/v1/agent/");
     let knowledge_source = res.url().path() == "/v1/agent/knowledge-sources";
     let (mut meta, body) = error_response(res);
+    if agent_rejection
+        && let Some(error) =
+            crate::agent::live3::setup_error(&body, step, meta.request_id.as_deref())
+    {
+        return Err(error);
+    }
     if knowledge_source
         && status == reqwest::StatusCode::CONFLICT
         && let Ok(value) = serde_json::from_slice::<Value>(&body)
