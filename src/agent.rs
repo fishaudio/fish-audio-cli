@@ -1,5 +1,6 @@
 mod campaign;
 mod confirm;
+pub(crate) mod live3;
 mod phone;
 mod project;
 mod runs;
@@ -556,6 +557,9 @@ fn render_agent_human(name: &str, data: &Value) -> Option<String> {
                 if let Some(v) = s_field(data, keys) {
                     lines.push(format!("{label}: {}", one_line(v)));
                 }
+            }
+            if let Some(advice) = live3::session_advice(&data["engine_refusal"]) {
+                lines.push(advice);
             }
             if let Some(dur) = data.get("duration_seconds").and_then(Value::as_f64) {
                 lines.push(format!("Duration: {dur:.1} s"));

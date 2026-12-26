@@ -1019,6 +1019,42 @@ fn offline_licenses_and_agent_contracts() {
     assert!(schema.contains("realtime") && schema.contains("pipeline"));
     assert!(config["response_schema"]["content"].get("503").is_none());
     let session = invoke(&["api", "show", "POST", "/v1/agent/sessions", "--schema"]);
+    for path in [
+        "/v1/agent/sessions",
+        "/v1/agent/agents/{agent_id}/publish",
+        "/v1/agent/agents/{agent_id}/versions/{version_number}/rollback",
+        "/v1/agent/phone-calls",
+    ] {
+        let op = invoke(&["api", "show", "POST", path, "--schema"]);
+        assert!(
+            op["responses"]
+                .as_array()
+                .unwrap()
+                .contains(&serde_json::json!("422"))
+        );
+        let schema = &op["response_schema"];
+        assert!(
+            schema["content"]["422"]
+                .to_string()
+                .contains("Live3SetupUnsupportedMessage")
+        );
+        assert!(schema["components"]["schemas"]["Live3SetupMismatchEntity"].is_object());
+    }
+    let detail = invoke(&[
+        "api",
+        "show",
+        "GET",
+        "/v1/agent/sessions/{session_id}",
+        "--schema",
+    ]);
+    assert!(
+        detail["response_schema"]["content"]["200"]
+            .to_string()
+            .contains("engine_refusal")
+    );
+    assert!(
+        detail["response_schema"]["components"]["schemas"]["AgentSessionEngineRefusal"].is_object()
+    );
     for (op, name) in [
         (&config, "PublicAgentLLMCustomConfig"),
         (&session, "AgentLLMCustomPayload"),

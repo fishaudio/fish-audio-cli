@@ -2422,6 +2422,59 @@
         ],
         "type": "object"
       },
+      "AgentSessionEngineRefusal": {
+        "properties": {
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "from": {
+            "$ref": "#/components/schemas/AgentSessionEngineRef"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "reason": {
+            "enum": [
+              "unsupported_language",
+              "invalid_config",
+              "engine_unavailable"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "from",
+          "reason"
+        ],
+        "type": "object"
+      },
       "AgentSessionKeypadMenu": {
         "properties": {
           "attempts": {
@@ -7955,6 +8008,56 @@
         "required": [
           "status",
           "billing_mode"
+        ],
+        "type": "object"
+      },
+      "Live3SetupMismatchEntity": {
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "unsupported_language",
+              "invalid_config"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason",
+          "detail",
+          "message"
+        ],
+        "type": "object"
+      },
+      "Live3SetupUnsupportedMessage": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "mismatches": {
+            "items": {
+              "$ref": "#/components/schemas/Live3SetupMismatchEntity"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "const": "live3_setup_unsupported",
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status",
+          "reason",
+          "message",
+          "mismatches"
         ],
         "type": "object"
       },
@@ -25887,6 +25990,17 @@
                 },
                 "type": "array"
               },
+              "engine_refusal": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/AgentSessionEngineRefusal"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "items": {
                 "items": {
                   "discriminator": {
@@ -35838,30 +35952,14 @@
       "422": {
         "content": {
           "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Live3SetupUnsupportedMessage"
               },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
+              {
+                "$ref": "#/components/schemas/ErrorMessage"
               }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
+            ]
           }
         },
         "description": ""
@@ -36554,30 +36652,14 @@
       "422": {
         "content": {
           "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Live3SetupUnsupportedMessage"
               },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
+              {
+                "$ref": "#/components/schemas/ErrorMessage"
               }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
+            ]
           }
         },
         "description": ""
@@ -39964,30 +40046,14 @@
       "422": {
         "content": {
           "application/json": {
-            "properties": {
-              "message": {
-                "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Live3SetupUnsupportedMessage"
               },
-              "reason": {
-                "anyOf": [
-                  {
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "default": null
-              },
-              "status": {
-                "type": "integer"
+              {
+                "$ref": "#/components/schemas/ErrorMessage"
               }
-            },
-            "required": [
-              "status",
-              "message"
-            ],
-            "type": "object"
+            ]
           }
         },
         "description": ""
@@ -40755,6 +40821,21 @@
           }
         },
         "description": "Request conflict"
+      },
+      "422": {
+        "content": {
+          "application/json": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Live3SetupUnsupportedMessage"
+              },
+              {
+                "$ref": "#/components/schemas/ErrorMessage"
+              }
+            ]
+          }
+        },
+        "description": ""
       },
       "429": {
         "content": {

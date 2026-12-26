@@ -1852,3 +1852,95 @@ fn transfer_export_strips_readonly_knowledge_snapshots_including_follows_latest(
         "knowledge"
     );
 }
+
+#[test]
+fn live3_refusal_preserves_only_known_reasons() {
+    let body = json!({
+        "reason":"live3_setup_unsupported", "message":"private upstream text",
+        "mismatches":[
+            {"reason":"invalid_config", "detail":"private voice"},
+            {"reason":"unsupported_language","message":"private language"},
+            {"reason":"invalid_config"}, {"reason":"private future reason"}, null
+        ]
+    });
+    let err = run_fixture(
+        &["agent", "publish", "demo", "--yes"],
+        &[("POST", "/demo/publish", 422, body)],
+    )
+    .err()
+    .unwrap();
+    let (exit, raw) = crate::format_failure(&err, true);
+    let parsed: Value = serde_json::from_str(&raw).unwrap();
+    let e = &parsed["error"];
+    assert_eq!(exit, 1);
+    assert_eq!(e["http_status"], 422);
+    assert_eq!(e["retryable"], false);
+    assert_eq!(e["request_id"], "fixture-id");
+    assert_eq!(e["code"], "request_failed");
+    assert_eq!(e["upstream_code"], "live3_setup_unsupported");
+    assert_eq!(
+        e["reasons"],
+        json!(["unsupported_language", "invalid_config"])
+    );
+    assert!(e["next_action"].as_str().unwrap().contains("Never redial"));
+    let human = crate::format_failure(&err, false).1;
+    assert!(human.contains("language") && human.contains("voice"));
+    assert!(!human.contains("private") && !raw.contains("private"));
+}
+
+#[test]
+fn live3_call_rejection_with_unknown_details_stays_private() {
+    let body = json!({
+        "reason":"live3_setup_unsupported", "message":"private +12025550123",
+        "mismatches":[{"reason":"private future reason", "detail":"private voice"}]
+    });
+    let err = run_fixture(
+        &[
+            "agent",
+            "call",
+            "start",
+            "--agent",
+            "demo",
+            "--from-number-id",
+            "line",
+            "--to",
+            "+12025550123",
+            "--yes",
+        ],
+        &[("POST", "/v1/agent/phone-calls", 422, body)],
+    )
+    .err()
+    .unwrap();
+    let (exit, raw) = crate::format_failure(&err, true);
+    let parsed: Value = serde_json::from_str(&raw).unwrap();
+    let e = &parsed["error"];
+    assert_eq!(exit, 1);
+    assert_eq!(e["upstream_code"], "live3_setup_unsupported");
+    assert_eq!(e["retryable"], false);
+    assert!(e.get("reasons").is_none());
+    assert!(e["next_action"].as_str().unwrap().contains("Never redial"));
+    assert!(!raw.contains("private") && !raw.contains("12025550123"));
+}
+
+#[test]
+fn live3_session_refusal_is_distinct_from_a_fallback() {
+    let mut row = json!({"session_id":"demo", "status":"failed", "engine_refusal":{
+        "from":{"engine":"live3"}, "reason":"engine_unavailable", "message":"private detail"
+    }});
+    let out = run_fixture(
+        &["agent", "call", "get", "demo"],
+        &[("GET", "/v1/agent/sessions/demo", 200, row.clone())],
+    )
+    .unwrap();
+    assert!(out.human.contains("workspace") && out.human.contains("Never redial"));
+    assert!(!out.human.contains("private"));
+    assert_eq!(out.data, row);
+    row["engine_fallbacks"] = json!([row["engine_refusal"].clone()]);
+    row["engine_refusal"] = Value::Null;
+    assert!(
+        !output_for("get-agent-session", row)
+            .unwrap()
+            .human
+            .contains("Never redial")
+    );
+}
