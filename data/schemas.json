@@ -6590,6 +6590,25 @@
         ],
         "type": "object"
       },
+      "CampaignAttemptCount": {
+        "properties": {
+          "attempt": {
+            "type": "integer"
+          },
+          "calls": {
+            "type": "integer"
+          },
+          "conversations": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "attempt",
+          "calls",
+          "conversations"
+        ],
+        "type": "object"
+      },
       "CampaignCall": {
         "properties": {
           "answered_by": {
@@ -6693,6 +6712,60 @@
         ],
         "type": "object"
       },
+      "CampaignCallResultCount": {
+        "properties": {
+          "calls": {
+            "type": "integer"
+          },
+          "result": {
+            "enum": [
+              "conversation",
+              "voicemail_message",
+              "voicemail",
+              "no_conversation",
+              "no_answer",
+              "busy",
+              "failed",
+              "in_progress"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "result",
+          "calls"
+        ],
+        "type": "object"
+      },
+      "CampaignContactAnalysis": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/AgentSessionAnalysisDataValue"
+            },
+            "type": "array"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "session_id",
+          "data"
+        ],
+        "type": "object"
+      },
       "CampaignContactEntity": {
         "properties": {
           "attempt_count": {
@@ -6718,6 +6791,25 @@
                 },
                 {
                   "type": "boolean"
+                }
+              ]
+            },
+            "type": "object"
+          },
+          "fields": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
                 }
               ]
             },
@@ -6757,6 +6849,17 @@
           "next_attempt_callback": {
             "default": false,
             "type": "boolean"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CampaignContactOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "removal_pending": {
             "default": false,
@@ -6896,6 +6999,28 @@
         },
         "required": [
           "to_number"
+        ],
+        "type": "object"
+      },
+      "CampaignContactOutcome": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "id"
         ],
         "type": "object"
       },
@@ -7130,6 +7255,12 @@
           "calling_hours": {
             "$ref": "#/components/schemas/CallingHours"
           },
+          "contact_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "counts": {
             "$ref": "#/components/schemas/CampaignCounts"
           },
@@ -7194,6 +7325,13 @@
               }
             ],
             "default": null
+          },
+          "outcomes": {
+            "$ref": "#/components/schemas/CampaignOutcomes"
+          },
+          "outcomes_judging": {
+            "default": false,
+            "type": "boolean"
           },
           "pause_details": {
             "anyOf": [
@@ -7299,12 +7437,63 @@
           "max_concurrency",
           "voicemail_message_on",
           "default_dynamic_variables",
+          "outcomes",
+          "contact_fields",
           "status",
           "counts",
           "started_at",
           "finished_at",
           "created_at",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "CampaignFunnel": {
+        "properties": {
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/CampaignOutcome"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "type": "object"
+      },
+      "CampaignFunnelCounts": {
+        "properties": {
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/CampaignOutcomeCount"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps"
+        ],
+        "type": "object"
+      },
+      "CampaignHourCount": {
+        "properties": {
+          "calls": {
+            "type": "integer"
+          },
+          "conversations": {
+            "type": "integer"
+          },
+          "hour": {
+            "maximum": 23,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "hour",
+          "calls",
+          "conversations"
         ],
         "type": "object"
       },
@@ -7348,6 +7537,142 @@
         "required": [
           "at",
           "callback"
+        ],
+        "type": "object"
+      },
+      "CampaignNotAnsweredCount": {
+        "properties": {
+          "called": {
+            "type": "boolean"
+          },
+          "contacts": {
+            "type": "integer"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "in_progress",
+              "reached",
+              "not_reached",
+              "do_not_call",
+              "invalid",
+              "removed",
+              "canceled"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "called",
+          "status",
+          "contacts"
+        ],
+        "type": "object"
+      },
+      "CampaignOutcome": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "prompt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "prompt"
+        ],
+        "type": "object"
+      },
+      "CampaignOutcomeCount": {
+        "properties": {
+          "contacts": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "contacts"
+        ],
+        "type": "object"
+      },
+      "CampaignOutcomeCounts": {
+        "properties": {
+          "do_not_call": {
+            "type": "integer"
+          },
+          "funnels": {
+            "items": {
+              "$ref": "#/components/schemas/CampaignFunnelCounts"
+            },
+            "type": "array"
+          },
+          "other": {
+            "type": "integer"
+          },
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/CampaignOutcomeCount"
+            },
+            "type": "array"
+          },
+          "outdated": {
+            "$ref": "#/components/schemas/CampaignOutcomesOutdated"
+          }
+        },
+        "required": [
+          "funnels",
+          "others",
+          "other",
+          "do_not_call",
+          "outdated"
+        ],
+        "type": "object"
+      },
+      "CampaignOutcomes": {
+        "properties": {
+          "funnels": {
+            "items": {
+              "$ref": "#/components/schemas/CampaignFunnel"
+            },
+            "type": "array"
+          },
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/CampaignOutcome"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "CampaignOutcomesOutdated": {
+        "properties": {
+          "amount_usd": {
+            "type": "string"
+          },
+          "calls": {
+            "type": "integer"
+          },
+          "rate_usd": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "calls",
+          "rate_usd",
+          "amount_usd"
         ],
         "type": "object"
       },
@@ -22825,6 +23150,12 @@
               "calling_hours": {
                 "$ref": "#/components/schemas/CallingHours"
               },
+              "contact_fields": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "counts": {
                 "$ref": "#/components/schemas/CampaignCounts"
               },
@@ -22889,6 +23220,13 @@
                   }
                 ],
                 "default": null
+              },
+              "outcomes": {
+                "$ref": "#/components/schemas/CampaignOutcomes"
+              },
+              "outcomes_judging": {
+                "default": false,
+                "type": "boolean"
               },
               "pause_details": {
                 "anyOf": [
@@ -22994,6 +23332,8 @@
               "max_concurrency",
               "voicemail_message_on",
               "default_dynamic_variables",
+              "outcomes",
+              "contact_fields",
               "status",
               "counts",
               "started_at",
@@ -23265,6 +23605,17 @@
         "content": {
           "application/json": {
             "properties": {
+              "analysis": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CampaignContactAnalysis"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
               "attempt_count": {
                 "type": "integer"
               },
@@ -23310,6 +23661,25 @@
                 },
                 "type": "object"
               },
+              "fields": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
               "id": {
                 "type": "string"
               },
@@ -23344,6 +23714,17 @@
               "next_attempt_callback": {
                 "default": false,
                 "type": "boolean"
+              },
+              "outcome": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/CampaignContactOutcome"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
               },
               "removal_pending": {
                 "default": false,
@@ -23610,6 +23991,191 @@
           }
         },
         "description": "Nothing matches the given URI"
+      }
+    },
+    "GET /v1/agent/campaigns/{campaign_id}/report": {
+      "200": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "analysis_fields": {
+                "items": {
+                  "$ref": "#/components/schemas/AgentAnalysisDataField"
+                },
+                "type": "array"
+              },
+              "answered": {
+                "type": "integer"
+              },
+              "call_results": {
+                "items": {
+                  "$ref": "#/components/schemas/CampaignCallResultCount"
+                },
+                "type": "array"
+              },
+              "called": {
+                "type": "integer"
+              },
+              "calls_by_attempt": {
+                "items": {
+                  "$ref": "#/components/schemas/CampaignAttemptCount"
+                },
+                "type": "array"
+              },
+              "calls_by_hour": {
+                "items": {
+                  "$ref": "#/components/schemas/CampaignHourCount"
+                },
+                "type": "array"
+              },
+              "not_answered": {
+                "items": {
+                  "$ref": "#/components/schemas/CampaignNotAnsweredCount"
+                },
+                "type": "array"
+              },
+              "outcomes": {
+                "$ref": "#/components/schemas/CampaignOutcomeCounts"
+              }
+            },
+            "required": [
+              "called",
+              "answered",
+              "call_results",
+              "calls_by_attempt",
+              "calls_by_hour",
+              "analysis_fields",
+              "outcomes",
+              "not_answered"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request fulfilled, document follows"
+      },
+      "401": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "No permission -- see authorization schemes"
+      },
+      "403": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Request forbidden -- authorization will not help"
+      },
+      "404": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": "Nothing matches the given URI"
+      },
+      "422": {
+        "content": {
+          "application/json": {
+            "properties": {
+              "message": {
+                "type": "string"
+              },
+              "reason": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "status": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "status",
+              "message"
+            ],
+            "type": "object"
+          }
+        },
+        "description": ""
       }
     },
     "GET /v1/agent/disclosure-clips": {

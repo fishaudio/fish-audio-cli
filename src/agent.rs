@@ -81,7 +81,7 @@ const CALL_MODE: &str = "Calls default to pipeline. Realtime mode runs sessions 
 pub(crate) fn commands(mut root: Command) -> Command {
     root=root.subcommand_required(true).arg_required_else_help(true)
         .arg(flag("use-api-key").global(true).help("Use FISH_API_KEY for the team's requests"))
-        .after_help("Examples:\n  fa agent phone search --country-code US --json\n  fa agent call start --help\n  fa agent call recording --help\n  fa agent sessions delete SESSION_ID --dry-run --json\n  fa agent campaign list --json\n  fa agent call list --campaign-id CAMPAIGN_ID --json\n  fa agent do-not-call list --help\n  fa agent list --json\n  fa agent get-live-config AGENT_ID --json\n  fa agent export AGENT_ID --live -o transfer.json\n  fa agent import transfer.json --use-api-key --dry-run\n  fa agent pull AGENT_ID --dir my-agent\n  fa agent diff --dir my-agent\n  fa agent push --dir my-agent\n\nCI (only when authorized to publish the tested draft):\n  fa agent check AGENT_ID --use-api-key --json > check.json &&\n  jq -e .publish_body check.json > publish.json &&\n  fa agent publish AGENT_ID --body publish.json --use-api-key --yes --summary --json\n\nTo restore a previous live version, see fa agent rollback --help.");
+        .after_help("Examples:\n  fa agent phone search --country-code US --json\n  fa agent call start --help\n  fa agent call recording --help\n  fa agent sessions delete SESSION_ID --dry-run --json\n  fa agent campaign list --json\n  fa agent campaign report CAMPAIGN_ID\n  fa agent call list --campaign-id CAMPAIGN_ID --json\n  fa agent do-not-call list --help\n  fa agent list --json\n  fa agent get-live-config AGENT_ID --json\n  fa agent export AGENT_ID --live -o transfer.json\n  fa agent import transfer.json --use-api-key --dry-run\n  fa agent pull AGENT_ID --dir my-agent\n  fa agent diff --dir my-agent\n  fa agent push --dir my-agent\n\nCI (only when authorized to publish the tested draft):\n  fa agent check AGENT_ID --use-api-key --json > check.json &&\n  jq -e .publish_body check.json > publish.json &&\n  fa agent publish AGENT_ID --body publish.json --use-api-key --yes --summary --json\n\nTo restore a previous live version, see fa agent rollback --help.");
     for op in operations() {
         let mut cmd = Command::new(op.command.clone()).about(op.summary.clone());
         cmd = match op.command.as_str() {
@@ -386,6 +386,7 @@ fn render_agent_human(name: &str, data: &Value) -> Option<String> {
             .find_map(|k| data.get(*k).and_then(Value::as_array))
     };
     match name {
+        "get-campaign-report" => campaign::render_report(data),
         "preview-background-sound" => Some(format!(
             "Preview ready until {}. Use --json to retrieve the private URL.",
             one_line(s_field(data, &["expires_at"]).unwrap_or("expiry"))

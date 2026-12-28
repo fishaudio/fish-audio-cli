@@ -5701,6 +5701,30 @@
     "command": "get-campaign"
   },
   {
+    "method": "GET",
+    "path": "/v1/agent/campaigns/{campaign_id}/report",
+    "summary": "Get Campaign Report",
+    "parameters": [
+      {
+        "name": "campaign_id",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "type": "string"
+        }
+      }
+    ],
+    "request_types": [],
+    "responses": [
+      "200",
+      "401",
+      "403",
+      "404",
+      "422"
+    ],
+    "command": "get-campaign-report"
+  },
+  {
     "method": "PATCH",
     "path": "/v1/agent/campaigns/{campaign_id}",
     "summary": "Update Campaign",
@@ -5917,6 +5941,40 @@
         "description": "A whole number in E.164 or its first digits."
       },
       {
+        "name": "outcome",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "The id of one of the campaign's outcomes, `other` or `do_not_call`."
+      },
+      {
+        "name": "funnel_step",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "The id of a funnel step: the contacts at that step or at a later one of its funnel."
+      },
+      {
         "name": "page_size",
         "in": "query",
         "required": false,
@@ -6085,6 +6143,66 @@
         "schema": {
           "type": "string"
         }
+      },
+      {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "enum": [
+                "pending",
+                "in_progress",
+                "reached",
+                "not_reached",
+                "do_not_call",
+                "invalid",
+                "removed",
+                "canceled"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      {
+        "name": "outcome",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "The id of one of the campaign's outcomes, `other` or `do_not_call`."
+      },
+      {
+        "name": "funnel_step",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": "The id of a funnel step: the contacts at that step or at a later one of its funnel."
       }
     ],
     "request_types": [],

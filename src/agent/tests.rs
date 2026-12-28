@@ -213,7 +213,7 @@ fn every_named_operation_sends_its_declared_arguments() {
         }
         reader.join().unwrap();
     });
-    assert_eq!(seen.len(), 115);
+    assert_eq!(seen.len(), 116);
     assert_eq!(
         fs::read_to_string(temp.path().join("export.csv")).unwrap(),
         "number,status\n"
@@ -1943,4 +1943,75 @@ fn live3_session_refusal_is_distinct_from_a_fallback() {
             .human
             .contains("Never redial")
     );
+}
+
+#[test]
+fn campaign_report_preserves_server_quote_and_distinguishes_funnel_counts() {
+    for (calls, amount) in [(2, "0.0060"), (0, "0.0000")] {
+        let report = json!({
+            "called":2, "answered":2,"not_answered":[],
+            "outcomes":{"outdated":{"calls":calls,"rate_usd":"0.0030","amount_usd":amount},
+                "funnels":[{"steps":[{"id":"lead","name":"Lead\nnext","contacts":2},{"id":"sale","name":"Sale","contacts":1}]}],
+                "others":[],"other":0,"do_not_call":0}
+        });
+        let out = run_fixture(
+            &["agent", "campaign", "report", "demo"],
+            &[(
+                "GET",
+                "/v1/agent/campaigns/demo/report",
+                200,
+                report.clone(),
+            )],
+        )
+        .unwrap();
+        assert_eq!(out.data, report);
+        assert!(
+            out.human
+                .contains(&format!("{calls} calls × USD 0.0030 = USD {amount}"))
+        );
+        assert!(out.human.contains("step or later"));
+        assert!(!out.human.contains("Lead\nnext"));
+        assert!(out.human.contains("(lead)  2"));
+    }
+    assert!(
+        commands(Command::new("agent"))
+            .try_get_matches_from(["agent", "campaign", "rejudge", "demo"])
+            .is_err()
+    );
+}
+
+#[test]
+fn campaign_contact_filters_use_distinct_query_parameters() {
+    for (flag, field) in [("--outcome", "outcome"), ("--funnel-step", "funnel_step")] {
+        let path = format!("/v1/agent/campaigns/demo/contacts?{field}=lead");
+        let out = run_fixture(
+            &["agent", "campaign", "contacts", "demo", flag, "lead"],
+            &[("GET", &path, 200, json!({"contacts":[]}))],
+        )
+        .unwrap();
+        assert_eq!(out.data["contacts"], json!([]));
+    }
+}
+
+#[test]
+fn campaign_report_accepts_an_empty_campaign_and_keeps_permission_errors() {
+    let report = json!({
+        "called": 0, "answered": 0, "not_answered": [],
+        "outcomes": {
+            "outdated": {"calls": 0, "rate_usd": "0.003", "amount_usd": "0"},
+            "funnels": [], "others": [], "other": 0, "do_not_call": 0
+        }
+    });
+    let args = ["agent", "campaign", "report", "demo"];
+    let path = "/v1/agent/campaigns/demo/report";
+    let out = run_fixture(&args, &[("GET", path, 200, report)]).unwrap();
+    assert!(out.human.contains("Contacts called: 0  Answered: 0"));
+    assert!(out.human.contains("USD 0.003 = USD 0"));
+    for code in [403, 404] {
+        let result = run_fixture(
+            &args,
+            &[("GET", path, code, json!({"detail": "Unavailable"}))],
+        );
+        assert!(result.is_err());
+    }
 }

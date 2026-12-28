@@ -5,6 +5,7 @@ pub(super) const CAMPAIGN: &[(&str, &str)] = &[
     ("list", "list-campaigns"),
     ("create", "create-campaign"),
     ("get", "get-campaign"),
+    ("report", "get-campaign-report"),
     ("update", "update-campaign"),
     ("delete", "delete-campaign"),
     ("start", "start-campaign"),
@@ -28,6 +29,8 @@ pub(super) const DO_NOT_CALL: &[(&str, &str)] = &[
 // Apply the same safeguards to the full operation name and its short form.
 pub(super) fn configure(cmd: Command, name: &str) -> Command {
     let cmd = match name {
+        "get-campaign-report" => cmd.after_help("Read-only. outcomes.outdated quotes re-evaluation for the whole campaign in USD. Check outcomes_judging with 'fa agent campaign get CAMPAIGN_ID --json'. Use --json for all call breakdowns."),
+        "list-campaign-contacts" | "export-campaign" => cmd.after_help("Get IDs from 'fa agent campaign report CAMPAIGN_ID'. --outcome matches exactly. --funnel-step includes later steps in the same funnel. Filters intersect."),
         "add-campaign-contacts" | "add-do-not-call-numbers" | "remove-do-not-call-numbers" =>
             cmd.after_help("Use --json to capture rejected or invalid rows. These cause exit 1 even when other rows succeeded. Check the result before retrying."),
         _ => cmd,
@@ -119,4 +122,58 @@ pub(super) fn result(name: &str, data: Value) -> Result<Output> {
         );
     }
     Ok(output)
+}
+
+pub(super) fn render_report(data: &Value) -> Option<String> {
+    let outcomes = &data["outcomes"];
+    let quote = &outcomes["outdated"];
+    let mut lines = vec![
+        format!(
+            "Contacts called: {}  Answered: {}",
+            data["called"].as_u64()?,
+            data["answered"].as_u64()?
+        ),
+        format!(
+            "Re-evaluation estimate (whole campaign): {} calls × USD {} = USD {}. No charge.",
+            quote["calls"].as_u64()?,
+            one_line(quote["rate_usd"].as_str()?),
+            one_line(quote["amount_usd"].as_str()?)
+        ),
+    ];
+    let row = |item: &Value| -> Option<String> {
+        Some(format!(
+            "  {} ({})  {}",
+            one_line(item["name"].as_str()?),
+            one_line(item["id"].as_str()?),
+            item["contacts"].as_u64()?
+        ))
+    };
+    for (i, funnel) in outcomes["funnels"].as_array()?.iter().enumerate() {
+        lines.push(format!("Funnel {} (step or later)", i + 1));
+        for step in funnel["steps"].as_array()? {
+            lines.push(row(step)?);
+        }
+    }
+    lines.push("Other outcomes".into());
+    for item in outcomes["others"].as_array()? {
+        lines.push(row(item)?);
+    }
+    lines.push(format!(
+        "  other  {}\n  do_not_call  {}",
+        outcomes["other"].as_u64()?,
+        outcomes["do_not_call"].as_u64()?
+    ));
+    for group in data["not_answered"].as_array()? {
+        lines.push(format!(
+            "Unanswered ({}, {}): {}",
+            if group["called"].as_bool()? {
+                "called"
+            } else {
+                "not called"
+            },
+            one_line(group["status"].as_str()?),
+            group["contacts"].as_u64()?
+        ));
+    }
+    Some(lines.join("\n"))
 }
