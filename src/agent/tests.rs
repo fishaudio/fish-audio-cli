@@ -782,7 +782,10 @@ fn run_fixture(args: &[&str], replies: &[(&str, &str, u16, Value)]) -> Result<Ou
                     .unwrap()
                     .unwrap();
                 assert_eq!(r.method().as_str(), *method);
-                if path.starts_with("/apikey/") || path.starts_with("/v1/") {
+                if path.starts_with("/apikey/")
+                    || path.starts_with("/v1/")
+                    || path.starts_with("/model/")
+                {
                     assert_eq!(r.url(), *path);
                 } else {
                     assert_eq!(r.url(), format!("/v1/agent/agents{path}"));
@@ -1122,6 +1125,106 @@ fn import_voice_fixture(file: &str, id: &str, voice: Value) -> Result<Output> {
             ),
         ],
     )
+}
+
+#[test]
+fn transfer_handles_empty_additional_voices_and_legacy_files() {
+    for source in ["--draft", "--live"] {
+        for voice in [json!({}), json!({"additional_voices":[]})] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("transfer.json");
+            let file = path.to_str().unwrap();
+            export_fixture(file, source, json!({"agent_id":"demo","voice":voice})).unwrap();
+            let saved: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+            assert_eq!(saved["transfer"]["body"]["config"]["voice"], voice);
+            let result =
+                import_voice_fixture(file, &transfer_id(&saved), json!({"additional_voices":[]}))
+                    .unwrap();
+            assert_eq!(result.data["verified"], true);
+        }
+    }
+}
+
+#[test]
+fn transfer_maps_additional_library_voices_and_keeps_live3_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("transfer.json");
+    let file = path.to_str().unwrap();
+    let voice = json!({"engine":"live3","voice_id":"clara","additional_voices":[
+        {"language":"es","voice_id":"source-es"},
+        {"language":"fr","voice_id":"nora"},
+        {"language":"it","voice_id":"source-it"}
+    ]});
+    export_fixture(file, "--live", json!({"agent_id":"demo","voice":voice})).unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let id = transfer_id(&saved);
+    let lookup = format!("/{id}");
+    let draft = format!("/{id}/config");
+    let team = ("GET", DESTINATION, 200, destination());
+    let absent = ("GET", lookup.as_str(), 404, json!({}));
+    let es = "/voice/additional_voices/0/voice_id";
+    let it = "/voice/additional_voices/2/voice_id";
+    let pre = run_fixture(
+        &["fa", "import", file, "--dry-run"],
+        &[team.clone(), absent.clone()],
+    )
+    .unwrap();
+    assert_eq!(pre.exit, 1);
+    assert_eq!(pre.data["map_template"], json!({es:null,it:null}));
+    assert_eq!(pre.data["dependencies"][es]["source_id"], "source-es");
+    assert_eq!(pre.data["dependencies"][it]["kind"], "voice");
+
+    let map = dir.path().join("map.json");
+    fs::write(&map, json!({es:"dest-es",it:"dest-it"}).to_string()).unwrap();
+    let args = [
+        "fa",
+        "import",
+        file,
+        "--map",
+        map.to_str().unwrap(),
+        "--confirm-team",
+        "team",
+        "--confirm-workspace",
+        "b",
+    ];
+    let spanish = ("GET", "/model/dest-es", 200, json!({"_id":"dest-es"}));
+    let denied = run_fixture(
+        &args,
+        &[
+            team.clone(),
+            spanish.clone(),
+            ("GET", "/model/dest-it", 403, json!({})),
+            absent.clone(),
+        ],
+    )
+    .unwrap();
+    assert_eq!(denied.exit, 1);
+    assert!(denied.data["blockers"][0].as_str().unwrap().contains(it));
+    let mut readback = voice;
+    readback["additional_voices"][0]["voice_id"] = json!("dest-es");
+    readback["additional_voices"][2]["voice_id"] = json!("dest-it");
+    let result = run_fixture(
+        &args,
+        &[
+            team,
+            spanish,
+            ("GET", "/model/dest-it", 200, json!({"_id":"dest-it"})),
+            absent,
+            (
+                "POST",
+                "",
+                201,
+                json!({"agent_id":id,"workspace_id":"b","publication_state":"draft"}),
+            ),
+            ("GET", &draft, 200, json!({"agent_id":id,"voice":readback})),
+        ],
+    )
+    .unwrap();
+    assert_eq!(result.data["verified"], true);
+    assert_eq!(
+        result.data["mapped_ids"],
+        json!({es:"dest-es",it:"dest-it"})
+    );
 }
 
 #[test]

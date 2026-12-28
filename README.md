@@ -296,6 +296,11 @@ before creating a draft.
 fa agent import transfer.json --use-api-key --dry-run --json
 ```
 
+For multilingual agents, fill in each library voice listed in `map_template`
+with an accessible destination voice ID. For example,
+`/voice/additional_voices/0/voice_id` refers to the first additional language.
+Keep the language order unchanged. Built-in Live 3 names need no mapping.
+
 A blocked plan exits with `1` and prints `blockers` on stdout. Run
 `fa agent import --help` for confirmation and recovery steps. Import never
 publishes the draft or moves a phone number.

@@ -166,6 +166,78 @@
         ],
         "type": "object"
       },
+      "AgentAdditionalVoice": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "enum": [
+              "en",
+              "ja",
+              "zh",
+              "ko",
+              "es",
+              "fr",
+              "de",
+              "pt",
+              "it",
+              "nl",
+              "ar",
+              "hi",
+              "id",
+              "tr",
+              "ru",
+              "bg",
+              "sr",
+              "hr",
+              "cs",
+              "sk",
+              "pl",
+              "uk",
+              "ro",
+              "hu",
+              "el",
+              "sv",
+              "da",
+              "no",
+              "fi",
+              "et",
+              "lv",
+              "lt",
+              "ca",
+              "he",
+              "fa",
+              "ur",
+              "kk",
+              "ka",
+              "hy",
+              "bn",
+              "ta",
+              "te",
+              "kn",
+              "mr",
+              "gu",
+              "pa",
+              "ne",
+              "th",
+              "vi",
+              "ms",
+              "tl",
+              "af"
+            ],
+            "type": "string"
+          },
+          "voice_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "voice_id"
+        ],
+        "type": "object"
+      },
       "AgentAnalysisConfig": {
         "properties": {
           "criteria": {
@@ -13387,6 +13459,12 @@
       },
       "PublicAgentVoiceConfig": {
         "properties": {
+          "additional_voices": {
+            "items": {
+              "$ref": "#/components/schemas/AgentAdditionalVoice"
+            },
+            "type": "array"
+          },
           "background_sound": {
             "$ref": "#/components/schemas/AgentBackgroundSoundConfig"
           },
@@ -13522,6 +13600,21 @@
       "PublicAgentVoicePatch": {
         "additionalProperties": false,
         "properties": {
+          "additional_voices": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/AgentAdditionalVoice"
+                },
+                "maxItems": 52,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "background_sound": {
             "anyOf": [
               {
