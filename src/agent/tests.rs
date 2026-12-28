@@ -213,7 +213,7 @@ fn every_named_operation_sends_its_declared_arguments() {
         }
         reader.join().unwrap();
     });
-    assert_eq!(seen.len(), 115);
+    assert_eq!(seen.len(), 116);
     assert_eq!(
         fs::read_to_string(temp.path().join("export.csv")).unwrap(),
         "number,status\n"
@@ -782,7 +782,10 @@ fn run_fixture(args: &[&str], replies: &[(&str, &str, u16, Value)]) -> Result<Ou
                     .unwrap()
                     .unwrap();
                 assert_eq!(r.method().as_str(), *method);
-                if path.starts_with("/apikey/") || path.starts_with("/v1/") {
+                if path.starts_with("/apikey/")
+                    || path.starts_with("/v1/")
+                    || path.starts_with("/model/")
+                {
                     assert_eq!(r.url(), *path);
                 } else {
                     assert_eq!(r.url(), format!("/v1/agent/agents{path}"));
@@ -1122,6 +1125,106 @@ fn import_voice_fixture(file: &str, id: &str, voice: Value) -> Result<Output> {
             ),
         ],
     )
+}
+
+#[test]
+fn transfer_handles_empty_additional_voices_and_legacy_files() {
+    for source in ["--draft", "--live"] {
+        for voice in [json!({}), json!({"additional_voices":[]})] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("transfer.json");
+            let file = path.to_str().unwrap();
+            export_fixture(file, source, json!({"agent_id":"demo","voice":voice})).unwrap();
+            let saved: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+            assert_eq!(saved["transfer"]["body"]["config"]["voice"], voice);
+            let result =
+                import_voice_fixture(file, &transfer_id(&saved), json!({"additional_voices":[]}))
+                    .unwrap();
+            assert_eq!(result.data["verified"], true);
+        }
+    }
+}
+
+#[test]
+fn transfer_maps_additional_library_voices_and_keeps_live3_names() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("transfer.json");
+    let file = path.to_str().unwrap();
+    let voice = json!({"engine":"live3","voice_id":"clara","additional_voices":[
+        {"language":"es","voice_id":"source-es"},
+        {"language":"fr","voice_id":"nora"},
+        {"language":"it","voice_id":"source-it"}
+    ]});
+    export_fixture(file, "--live", json!({"agent_id":"demo","voice":voice})).unwrap();
+    let saved: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let id = transfer_id(&saved);
+    let lookup = format!("/{id}");
+    let draft = format!("/{id}/config");
+    let team = ("GET", DESTINATION, 200, destination());
+    let absent = ("GET", lookup.as_str(), 404, json!({}));
+    let es = "/voice/additional_voices/0/voice_id";
+    let it = "/voice/additional_voices/2/voice_id";
+    let pre = run_fixture(
+        &["fa", "import", file, "--dry-run"],
+        &[team.clone(), absent.clone()],
+    )
+    .unwrap();
+    assert_eq!(pre.exit, 1);
+    assert_eq!(pre.data["map_template"], json!({es:null,it:null}));
+    assert_eq!(pre.data["dependencies"][es]["source_id"], "source-es");
+    assert_eq!(pre.data["dependencies"][it]["kind"], "voice");
+
+    let map = dir.path().join("map.json");
+    fs::write(&map, json!({es:"dest-es",it:"dest-it"}).to_string()).unwrap();
+    let args = [
+        "fa",
+        "import",
+        file,
+        "--map",
+        map.to_str().unwrap(),
+        "--confirm-team",
+        "team",
+        "--confirm-workspace",
+        "b",
+    ];
+    let spanish = ("GET", "/model/dest-es", 200, json!({"_id":"dest-es"}));
+    let denied = run_fixture(
+        &args,
+        &[
+            team.clone(),
+            spanish.clone(),
+            ("GET", "/model/dest-it", 403, json!({})),
+            absent.clone(),
+        ],
+    )
+    .unwrap();
+    assert_eq!(denied.exit, 1);
+    assert!(denied.data["blockers"][0].as_str().unwrap().contains(it));
+    let mut readback = voice;
+    readback["additional_voices"][0]["voice_id"] = json!("dest-es");
+    readback["additional_voices"][2]["voice_id"] = json!("dest-it");
+    let result = run_fixture(
+        &args,
+        &[
+            team,
+            spanish,
+            ("GET", "/model/dest-it", 200, json!({"_id":"dest-it"})),
+            absent,
+            (
+                "POST",
+                "",
+                201,
+                json!({"agent_id":id,"workspace_id":"b","publication_state":"draft"}),
+            ),
+            ("GET", &draft, 200, json!({"agent_id":id,"voice":readback})),
+        ],
+    )
+    .unwrap();
+    assert_eq!(result.data["verified"], true);
+    assert_eq!(
+        result.data["mapped_ids"],
+        json!({es:"dest-es",it:"dest-it"})
+    );
 }
 
 #[test]
@@ -1943,4 +2046,75 @@ fn live3_session_refusal_is_distinct_from_a_fallback() {
             .human
             .contains("Never redial")
     );
+}
+
+#[test]
+fn campaign_report_preserves_server_quote_and_distinguishes_funnel_counts() {
+    for (calls, amount) in [(2, "0.0060"), (0, "0.0000")] {
+        let report = json!({
+            "called":2, "answered":2,"not_answered":[],
+            "outcomes":{"outdated":{"calls":calls,"rate_usd":"0.0030","amount_usd":amount},
+                "funnels":[{"steps":[{"id":"lead","name":"Lead\nnext","contacts":2},{"id":"sale","name":"Sale","contacts":1}]}],
+                "others":[],"other":0,"do_not_call":0}
+        });
+        let out = run_fixture(
+            &["agent", "campaign", "report", "demo"],
+            &[(
+                "GET",
+                "/v1/agent/campaigns/demo/report",
+                200,
+                report.clone(),
+            )],
+        )
+        .unwrap();
+        assert_eq!(out.data, report);
+        assert!(
+            out.human
+                .contains(&format!("{calls} calls × USD 0.0030 = USD {amount}"))
+        );
+        assert!(out.human.contains("step or later"));
+        assert!(!out.human.contains("Lead\nnext"));
+        assert!(out.human.contains("(lead)  2"));
+    }
+    assert!(
+        commands(Command::new("agent"))
+            .try_get_matches_from(["agent", "campaign", "rejudge", "demo"])
+            .is_err()
+    );
+}
+
+#[test]
+fn campaign_contact_filters_use_distinct_query_parameters() {
+    for (flag, field) in [("--outcome", "outcome"), ("--funnel-step", "funnel_step")] {
+        let path = format!("/v1/agent/campaigns/demo/contacts?{field}=lead");
+        let out = run_fixture(
+            &["agent", "campaign", "contacts", "demo", flag, "lead"],
+            &[("GET", &path, 200, json!({"contacts":[]}))],
+        )
+        .unwrap();
+        assert_eq!(out.data["contacts"], json!([]));
+    }
+}
+
+#[test]
+fn campaign_report_accepts_an_empty_campaign_and_keeps_permission_errors() {
+    let report = json!({
+        "called": 0, "answered": 0, "not_answered": [],
+        "outcomes": {
+            "outdated": {"calls": 0, "rate_usd": "0.003", "amount_usd": "0"},
+            "funnels": [], "others": [], "other": 0, "do_not_call": 0
+        }
+    });
+    let args = ["agent", "campaign", "report", "demo"];
+    let path = "/v1/agent/campaigns/demo/report";
+    let out = run_fixture(&args, &[("GET", path, 200, report)]).unwrap();
+    assert!(out.human.contains("Contacts called: 0  Answered: 0"));
+    assert!(out.human.contains("USD 0.003 = USD 0"));
+    for code in [403, 404] {
+        let result = run_fixture(
+            &args,
+            &[("GET", path, code, json!({"detail": "Unavailable"}))],
+        );
+        assert!(result.is_err());
+    }
 }

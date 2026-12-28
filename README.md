@@ -296,6 +296,11 @@ before creating a draft.
 fa agent import transfer.json --use-api-key --dry-run --json
 ```
 
+For multilingual agents, fill in each library voice listed in `map_template`
+with an accessible destination voice ID. For example,
+`/voice/additional_voices/0/voice_id` refers to the first additional language.
+Keep the language order unchanged. Built-in Live 3 names need no mapping.
+
 A blocked plan exits with `1` and prints `blockers` on stdout. Run
 `fa agent import --help` for confirmation and recovery steps. Import never
 publishes the draft or moves a phone number.
@@ -308,12 +313,20 @@ resume. A new export generates a different import ID and can create another draf
 
 ```sh
 fa agent campaign list --json
-fa agent campaign contacts CAMPAIGN_ID --page-size 10 --json
+fa agent campaign report CAMPAIGN_ID
+fa agent campaign contacts CAMPAIGN_ID --outcome OUTCOME_ID --json
+fa agent campaign contacts CAMPAIGN_ID --funnel-step STEP_ID --json
 fa agent call list --campaign-id CAMPAIGN_ID --json
 fa agent do-not-call list --help
 ```
 
-Replace `CAMPAIGN_ID` with an `id` from the first command. Creating a campaign
+Replace `CAMPAIGN_ID` with an `id` from the first command. Use IDs from the
+report for an exact outcome or a funnel step and later steps in that funnel.
+Both filters also work on `campaign export`. The report estimates re-evaluation
+for the entire campaign without starting it or charging you. Use `--json` for
+`outcomes.outdated` and call breakdowns.
+
+Creating a campaign
 saves a draft. Starting or resuming it can place billable calls and requires
 `--yes`. Review the [campaign safeguards](https://docs.fish.audio/cli/agents#outbound-campaigns)
 before adding contacts or changing the do-not-call list.

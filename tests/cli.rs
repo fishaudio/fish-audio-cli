@@ -992,7 +992,7 @@ fn offline_licenses_and_agent_contracts() {
         include_str!("../THIRD_PARTY_NOTICES.txt")
     );
     let catalog = invoke(&["api", "list"]);
-    assert_eq!(catalog.as_array().unwrap().len(), 144);
+    assert_eq!(catalog.as_array().unwrap().len(), 145);
     for (method, path, command, raw) in [
         (
             "POST",
@@ -1419,6 +1419,24 @@ fn catalog_includes_knowledge_refresh_audit_actors_timezones_and_required_bodies
         "CampaignContactEntity",
     );
     assert!(contact.get("resolved_timezone").is_some());
+    assert!(contact.get("outcome").is_some());
+    let report_path = "/v1/agent/campaigns/{campaign_id}/report";
+    let report = show("GET", report_path);
+    assert_eq!(report["cli"]["command"], "fa agent campaign report");
+    assert_eq!(report["cli"]["api_key_permission"], "agents:read");
+    let quote = fields(report_path, "CampaignOutcomesOutdated");
+    assert_eq!(quote["calls"]["type"], "integer");
+    for field in ["amount_usd", "rate_usd"] {
+        assert_eq!(quote[field]["type"], "string");
+    }
+    let paid = offline_cli(&[
+        "api",
+        "show",
+        "POST",
+        "/v1/agent/campaigns/{campaign_id}/outcomes/rejudge",
+        "--json",
+    ]);
+    assert!(!paid.status.success());
 }
 
 #[test]

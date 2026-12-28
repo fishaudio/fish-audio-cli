@@ -14,7 +14,7 @@ const HELP: &str = "1. With the source credential: fa agent export ID --live -o 
 4. Save map_template separately, replace nulls with destination values, then repeat with --map map.json.
 5. When ready is true, confirm both IDs, for example:
    fa agent import transfer.json --use-api-key --map map.json --confirm-team TEAM_ID --confirm-workspace WORKSPACE_ID
-   Omit --map if there are no dependencies. Resource mappings take IDs. Private settings take replacement JSON in the create format. Supply new signing secrets at required_secrets paths.
+   Omit --map if there are no dependencies. Resource mappings take IDs. Map each additional library voice at /voice/additional_voices/{index}/voice_id in the listed order. Built-in Live 3 names carry over without mapping. Private settings take replacement JSON in the create format. Supply new signing secrets at required_secrets paths.
 
 Keep files private. Review prompts and mappings before use. Tests and phone links reflect current assignments. Use \"manual\" for phone and integration entries, then reconnect in the destination before testing. Import never publishes, moves numbers or copies credentials.
 
@@ -137,6 +137,14 @@ fn section(path: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+fn is_voice_path(path: &str) -> bool {
+    matches!(path, "/voice/voice_id" | "/prompt/disclosure/voice_id")
+        || path
+            .strip_prefix("/voice/additional_voices/")
+            .and_then(|s| s.strip_suffix("/voice_id"))
+            .is_some_and(|index| index.parse::<usize>().is_ok())
+}
+
 fn project(v: &Value, schema: &Value, root: &Value, path: &str, deps: &mut Deps) -> Result<Value> {
     if v.is_null() {
         return Ok(Value::Null);
@@ -231,8 +239,8 @@ fn project(v: &Value, schema: &Value, root: &Value, path: &str, deps: &mut Deps)
     }
     if let Some(id) = v.as_str().filter(|s| !s.is_empty()) {
         let kind = match path {
-            "/voice/voice_id" | "/prompt/disclosure/voice_id"
-                if !matches!(
+            _ if is_voice_path(path)
+                && !matches!(
                     id,
                     "clara"
                         | "nora"
