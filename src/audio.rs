@@ -236,7 +236,7 @@ fn read_sse_audio(
 
     // A complete PCM frame can be only a prefix of an unfinished edit.
     // The API uses data-only events, older streams also use named events.
-    let mut awaiting_end = false;
+    let mut finished = false;
     let mut flush = |event_name: &mut String, data_lines: &mut Vec<String>| -> Result<()> {
         let kind = std::mem::take(event_name);
         let raw = data_lines.join("\n");
@@ -247,7 +247,7 @@ fn read_sse_audio(
                 "Infill stream failed. Check team usage before another edit."
             );
             if raw == "[DONE]" || matches!(kind.as_str(), "done" | "audio.done") {
-                awaiting_end = false;
+                finished = true;
             }
             return Ok(());
         }
@@ -261,24 +261,27 @@ fn read_sse_audio(
                 .unwrap_or("Infill stream returned an error.");
             bail!("Edit audio: {}", crate::sanitize_diagnostic(msg));
         }
-        if matches!(event, "done" | "audio.done") {
-            awaiting_end = false;
-        }
+        let terminal = matches!(event, "done" | "audio.done")
+            || matches!(kind.as_str(), "done" | "audio.done");
         let chunk = payload["audio_base64"]
             .as_str()
             .or_else(|| payload["delta"].as_str())
             .or_else(|| payload["audio"].as_str());
         if event == "audio.delta" || kind == "audio.delta" {
             ensure!(chunk.is_some(), "Missing infill audio chunk");
-            awaiting_end = true;
         }
         if let Some(chunk) = chunk {
+            ensure!(
+                !finished && !terminal,
+                "Unexpected infill audio after completion. Check team usage before another edit."
+            );
             let decoded = STANDARD
                 .decode(chunk)
                 .context("Invalid base64 audio chunk in infill SSE")?;
             temp.write_all(&decoded)?;
             bytes += decoded.len() as u64;
         }
+        finished |= terminal;
         if let Some(v) = payload["middle_start_seconds"].as_f64() {
             meta.middle_start_seconds = Some(v);
         }
@@ -313,7 +316,7 @@ fn read_sse_audio(
         }
     }
     ensure!(
-        !awaiting_end,
+        finished,
         "Incomplete infill stream. Check team usage before another edit."
     );
     ensure!(bytes > 0, "Empty SSE audio stream from infill service");
@@ -567,6 +570,51 @@ mod tests {
         truncated.truncate(1000);
         fs::write(&input, truncated).unwrap();
         assert!(media::upload(&input, false).is_err());
+    }
+
+    #[test]
+    fn infill_requires_one_complete_stream_before_publishing() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("in.wav");
+        let output = dir.path().join("out.wav");
+        let original = tagged(true);
+        fs::write(&input, &original).unwrap();
+        let chunk = format!("data: {{\"audio\":\"{}\"}}\n\n", STANDARD.encode(&original));
+        let done = "data: [DONE]\n\n";
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.server_addr());
+        let worker = thread::spawn(move || {
+            for body in [
+                chunk.clone(),
+                format!("{chunk}{done}{chunk}{done}"),
+                format!("{chunk}event: audio.done\n\n{chunk}{done}"),
+                format!("{chunk}{done}"),
+            ] {
+                let request = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                request
+                    .respond(Response::from_string(body).with_header(
+                        tiny_http::Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
+                    ))
+                    .unwrap();
+            }
+        });
+        let client = Client::builder().no_proxy().build().unwrap();
+        let invoke = || {
+            let mut args = edit(input.clone(), output.clone());
+            args.sse = true;
+            infill(args, &client, &base, true, |_, _| Ok("fixture".into()))
+        };
+        for _ in 0..3 {
+            assert!(invoke().is_err());
+            assert!(!output.exists());
+        }
+        invoke().unwrap();
+        worker.join().unwrap();
+        assert_eq!(fs::read(&input).unwrap(), original);
+        assert_eq!(fs::read(&output).unwrap(), tagged(false));
     }
 
     #[test]
