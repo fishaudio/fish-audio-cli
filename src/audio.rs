@@ -236,6 +236,9 @@ fn read_sse_audio(
 
     let mut flush = |event_name: &mut String, data_lines: &mut Vec<String>| -> Result<()> {
         if data_lines.is_empty() {
+            if event_name == "error" {
+                bail!("Infill stream returned an error. Check team usage before another edit.");
+            }
             event_name.clear();
             return Ok(());
         }
@@ -557,12 +560,25 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let input = dir.path().join("in.wav");
         let output = dir.path().join("out.wav");
-        let sample = wav(false);
+        let sample = tagged(true);
         fs::write(&input, &sample).unwrap();
         let server = Server::http("127.0.0.1:0").unwrap();
         let base = format!("http://{}", server.server_addr());
         let encoded = STANDARD.encode(&sample);
         let worker = thread::spawn(move || {
+            for ending in ["event: error\n", "event: error\ndata: {}\n\n"] {
+                let r = server
+                    .recv_timeout(Duration::from_secs(3))
+                    .unwrap()
+                    .unwrap();
+                let partial = format!(
+                    "event: audio.delta\ndata: {{\"audio_base64\":\"{encoded}\"}}\n\n{ending}"
+                );
+                r.respond(Response::from_string(partial).with_header(
+                    tiny_http::Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
+                ))
+                .unwrap();
+            }
             let r = server
                 .recv_timeout(Duration::from_secs(3))
                 .unwrap()
@@ -580,20 +596,26 @@ mod tests {
             ))
             .unwrap();
         });
-        let mut args = edit(input, output.clone());
-        args.sse = true;
-        let receipt = infill(
-            args,
-            &Client::builder().no_proxy().build().unwrap(),
-            &base,
-            true,
-            |_, _| Ok("fixture".into()),
-        )
-        .unwrap();
+        let invoke = || {
+            let mut args = edit(input.clone(), output.clone());
+            args.sse = true;
+            infill(
+                args,
+                &Client::builder().no_proxy().build().unwrap(),
+                &base,
+                true,
+                |_, _| Ok("fixture".into()),
+            )
+        };
+        for _ in 0..2 {
+            assert!(invoke().is_err());
+            assert!(!output.exists());
+        }
+        let receipt = invoke().unwrap();
         worker.join().unwrap();
         assert_eq!(receipt.data["middle_start_seconds"], 0.2);
         assert_eq!(receipt.data["middle_end_seconds"], 0.75);
         assert_eq!(receipt.data["output_frames"], 22);
-        assert_eq!(fs::read(&output).unwrap(), sample);
+        assert_eq!(fs::read(&output).unwrap(), tagged(false));
     }
 }

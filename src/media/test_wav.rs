@@ -80,3 +80,16 @@ fn rejects_invalid_streams_without_rewriting_them() {
         assert_eq!(std::fs::read(file.path()).unwrap(), data);
     }
 }
+
+#[test]
+fn rejects_inconsistent_pcm_rates_and_frame_widths() {
+    for (offset, value) in [(32, 1u16), (28, 1), (34, 0), (22, 2)] {
+        let mut bytes = tagged(true);
+        bytes[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(&bytes).unwrap();
+        assert!(open_recording(file.path()).is_err(), "offset {offset}");
+        assert!(finish_infill_wav(file.as_file_mut()).is_err());
+        assert_eq!(std::fs::read(file.path()).unwrap(), bytes);
+    }
+}

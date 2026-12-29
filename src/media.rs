@@ -176,15 +176,25 @@ fn streamed_pcm(file: &mut File) -> Result<Option<StreamedPcm>> {
         );
         file.seek(SeekFrom::Start(offset))?;
     }
-    let len = u32::try_from(len).context("WAV is too large for RIFF")?;
-    let data_len = len
-        .checked_sub(data_header + 8)
+    // The RIFF length field excludes its own eight-byte prefix.
+    let riff_len = u32::try_from(len - 8).context("WAV is too large for RIFF")?;
+    let data_len = riff_len
+        .checked_sub(data_header)
         .context("Incomplete streamed WAV")?;
     let block = u32::from(u16::from_le_bytes(header[32..34].try_into()?));
     let hz = u32::from_le_bytes(header[24..28].try_into()?);
-    ensure!(header[22..24] != [0, 0] && hz > 0, "Invalid PCM format");
+    let channels = u32::from(u16::from_le_bytes(header[22..24].try_into()?));
+    let bits = u32::from(u16::from_le_bytes(header[34..36].try_into()?));
+    let byte_rate = u32::from_le_bytes(header[28..32].try_into()?);
     ensure!(
-        block > 0 && data_len > 0 && data_len.is_multiple_of(block),
+        hz > 0
+            && block > 0
+            && channels * bits.div_ceil(8) == block
+            && hz.checked_mul(block) == Some(byte_rate),
+        "Invalid PCM format"
+    );
+    ensure!(
+        data_len > 0 && data_len.is_multiple_of(block),
         "Incomplete streamed PCM frame"
     );
     Ok(Some(StreamedPcm {
