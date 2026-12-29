@@ -631,3 +631,43 @@ fn synthesis_settings_preserve_intent_without_copying_references() {
         json!({"voice_id":null,"voice_source":"inline","speed":null})
     );
 }
+
+#[test]
+fn tts_finalizes_wav_with_metadata_before_data() {
+    use crate::media::test_wav::tagged;
+    use clap::Parser;
+    let dir = tempfile::tempdir().unwrap();
+    let crate::Command::Tts(mut args) =
+        crate::Cli::try_parse_from(["fa", "tts", "Hello there.", "--format", "wav"])
+            .unwrap()
+            .command
+    else {
+        unreachable!()
+    };
+    let output = dir.path().join("recording.wav");
+    args.output = Some(output.clone());
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", server.server_addr());
+    let worker = thread::spawn(move || {
+        let mut req = server
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(req.url(), "/v1/tts");
+        let data: Value = serde_json::from_reader(req.as_reader()).unwrap();
+        assert_eq!(data["format"], "wav");
+        req.respond(Response::from_data(tagged(true))).unwrap();
+    });
+    let client = Client::builder().no_proxy().build().unwrap();
+    generate(
+        &client,
+        &base,
+        "fixture",
+        &args,
+        None,
+        AudioOutput::prepare(&args, Interrupt::default(), false, playback::open).unwrap(),
+    )
+    .unwrap();
+    worker.join().unwrap();
+    assert_eq!(std::fs::read(output).unwrap(), tagged(false));
+}

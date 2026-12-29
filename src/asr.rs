@@ -515,6 +515,50 @@ mod tests {
     }
 
     #[test]
+    fn batch_uploads_streamed_wav_with_metadata_unchanged() {
+        use crate::media::test_wav::tagged;
+        use clap::Parser;
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("api.wav");
+        std::fs::write(&input, tagged(true)).unwrap();
+        let crate::Command::Asr(args) =
+            crate::Cli::try_parse_from(["fa", "asr", input.to_str().unwrap()])
+                .unwrap()
+                .command
+        else {
+            unreachable!()
+        };
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.server_addr());
+        let worker = thread::spawn(move || {
+            let mut req = server
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+                .unwrap();
+            assert_eq!(req.url(), "/v1/asr");
+            let mut body = Vec::new();
+            req.as_reader().read_to_end(&mut body).unwrap();
+            let expected = tagged(true);
+            assert!(body.windows(expected.len()).any(|w| w == expected));
+            req.respond(Response::from_string(
+                r#"{"text":"ok","duration":1.0,"segments":[]}"#,
+            ))
+            .unwrap();
+        });
+        let out = transcribe(
+            args,
+            &Client::builder().no_proxy().build().unwrap(),
+            &base,
+            true,
+            |_, _| Ok("fixture".into()),
+        )
+        .unwrap();
+        assert_eq!(out.data["text"], "ok");
+        assert_eq!(std::fs::read(input).unwrap(), tagged(true));
+        worker.join().unwrap();
+    }
+
+    #[test]
     fn batch_defaults_to_transcribe_2_pro_when_model_is_omitted() {
         let server = Server::http("127.0.0.1:0").unwrap();
         let base = format!("http://{}", server.server_addr());

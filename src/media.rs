@@ -1,6 +1,8 @@
 mod compare;
 mod doctor;
 mod player;
+#[cfg(test)]
+pub(crate) mod test_wav;
 pub(crate) use compare::compare;
 pub(crate) use doctor::Doctor;
 
@@ -126,41 +128,80 @@ fn validate_wav_chunks(reader: &mut (impl Read + Seek)) -> Result<()> {
     Ok(())
 }
 
-// The infill service starts its WAV stream before it knows the final frame
-// count. Only patch its known PCM streaming header after a clean HTTP EOF.
-fn streamed_pcm(file: &mut File) -> Result<Option<(u32, f64)>> {
-    file.rewind()?;
-    let mut header = [0; 44];
-    file.read_exact(&mut header)?;
+struct StreamedPcm {
+    data_header: u32,
+    data_len: u32,
+    seconds: f64,
+}
+
+// TTS and infill put a placeholder in both lengths until the stream ends.
+// RIFF counts from byte 8, so its size minus the data size is exactly the
+// offset of the data chunk header, including all preceding padded chunks.
+fn streamed_pcm(file: &mut File) -> Result<Option<StreamedPcm>> {
     const STREAM_DATA: u32 = 0xffff_ff00;
-    if &header[..4] == b"RIFF"
-        && &header[8..16] == b"WAVEfmt "
-        && header[4..8] == (STREAM_DATA + 36).to_le_bytes()
-        && header[16..20] == 16u32.to_le_bytes()
-        && header[20..22] == 1u16.to_le_bytes()
-        && &header[36..40] == b"data"
-        && header[40..44] == STREAM_DATA.to_le_bytes()
+    file.rewind()?;
+    let mut header = [0; 36];
+    file.read_exact(&mut header)?;
+    let riff = u32::from_le_bytes(header[4..8].try_into()?);
+    if &header[..4] != b"RIFF"
+        || &header[8..16] != b"WAVEfmt "
+        || riff < STREAM_DATA + 36
+        || header[16..20] != 16u32.to_le_bytes()
+        || header[20..22] != 1u16.to_le_bytes()
     {
-        let len = u32::try_from(file.metadata()?.len()).context("WAV is too large for RIFF")?;
-        let data = len - 44;
-        let block = u32::from(u16::from_le_bytes(header[32..34].try_into()?));
-        ensure!(
-            block > 0 && data > 0 && data.is_multiple_of(block),
-            "Incomplete streamed PCM frame"
-        );
-        let hz = u32::from_le_bytes(header[24..28].try_into()?);
-        ensure!(hz > 0, "Invalid PCM sample rate");
-        return Ok(Some((data, f64::from(data / block) / f64::from(hz))));
+        return Ok(None);
     }
-    Ok(None)
+    let len = file.metadata()?.len();
+    if len == u64::from(riff) + 8 {
+        return Ok(None);
+    }
+    let data_header = riff - STREAM_DATA;
+    // Verify the chunk boundaries instead of searching inside opaque metadata.
+    let mut offset = 36u64;
+    loop {
+        let mut chunk = [0; 8];
+        file.read_exact(&mut chunk)?;
+        let size = u32::from_le_bytes(chunk[4..].try_into()?);
+        if &chunk[..4] == b"data" {
+            ensure!(
+                offset == u64::from(data_header) && size == STREAM_DATA,
+                "Invalid streamed WAV lengths"
+            );
+            break;
+        }
+        offset += 8 + u64::from(size) + u64::from(size % 2);
+        ensure!(
+            &chunk[..4] != b"fmt " && offset <= u64::from(data_header),
+            "Invalid streamed WAV chunk"
+        );
+        file.seek(SeekFrom::Start(offset))?;
+    }
+    let len = u32::try_from(len).context("WAV is too large for RIFF")?;
+    let data_len = len
+        .checked_sub(data_header + 8)
+        .context("Incomplete streamed WAV")?;
+    let block = u32::from(u16::from_le_bytes(header[32..34].try_into()?));
+    let hz = u32::from_le_bytes(header[24..28].try_into()?);
+    ensure!(header[22..24] != [0, 0] && hz > 0, "Invalid PCM format");
+    ensure!(
+        block > 0 && data_len > 0 && data_len.is_multiple_of(block),
+        "Incomplete streamed PCM frame"
+    );
+    Ok(Some(StreamedPcm {
+        data_header,
+        data_len,
+        seconds: f64::from(data_len / block) / f64::from(hz),
+    }))
 }
 
 pub(crate) fn finish_infill_wav(file: &mut File) -> Result<()> {
-    if let Some((data, _)) = streamed_pcm(file)? {
+    if let Some(stream) = streamed_pcm(file)? {
+        // A finalized RIFF chunk must end on a word boundary.
+        ensure!(stream.data_len.is_multiple_of(2), "Missing WAV padding");
         file.seek(SeekFrom::Start(4))?;
-        file.write_all(&(data + 36).to_le_bytes())?;
-        file.seek(SeekFrom::Start(40))?;
-        file.write_all(&data.to_le_bytes())?;
+        file.write_all(&(stream.data_len + stream.data_header).to_le_bytes())?;
+        file.seek(SeekFrom::Start(u64::from(stream.data_header) + 4))?;
+        file.write_all(&stream.data_len.to_le_bytes())?;
         file.flush()?;
     }
     validate_wav_chunks(file)
@@ -264,7 +305,7 @@ pub(crate) fn open_recording(path: &Path) -> Result<(File, Option<f64>)> {
     if &head[..4] == b"RIFF" && &head[8..] == b"WAVE" {
         duration = streamed_pcm(&mut file)
             .map_err(|_| bad())?
-            .map(|(_, seconds)| seconds);
+            .map(|stream| stream.seconds);
         if duration.is_none() {
             validate_wav_chunks(&mut file).map_err(|_| bad())?;
         }

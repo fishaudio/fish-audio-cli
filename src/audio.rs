@@ -416,25 +416,10 @@ fn infill(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::media::test_wav::{tagged, wav};
     use std::{fs, thread, time::Duration};
     use tiny_http::{Response, Server};
 
-    fn wav(streaming: bool) -> Vec<u8> {
-        let samples = 16000u32;
-        let data = if streaming { 0xffffff00 } else { samples };
-        let mut out = b"RIFF".to_vec();
-        out.extend((data + 36).to_le_bytes());
-        out.extend(b"WAVEfmt ");
-        out.extend(16u32.to_le_bytes());
-        out.extend([1, 0, 1, 0]);
-        out.extend(8000u32.to_le_bytes());
-        out.extend(16000u32.to_le_bytes());
-        out.extend([2, 0, 16, 0]);
-        out.extend(b"data");
-        out.extend(data.to_le_bytes());
-        out.resize(44 + samples as usize, 0);
-        out
-    }
     fn edit(input: PathBuf, output: PathBuf) -> Infill {
         Infill {
             input: Some(input),
@@ -468,7 +453,13 @@ mod tests {
             truncated.truncate(180);
             let mut bad_pcm = wav(true);
             bad_pcm.pop();
-            for response in [b"gateway error".to_vec(), truncated, bad_pcm, wav(true)] {
+            for response in [
+                b"gateway error".to_vec(),
+                truncated,
+                bad_pcm,
+                wav(true),
+                tagged(true),
+            ] {
                 let mut r = server
                     .recv_timeout(Duration::from_secs(3))
                     .unwrap()
@@ -514,6 +505,10 @@ mod tests {
         let receipt = invoke().unwrap();
         assert_eq!(receipt.data["duration"], 1.0);
         assert_eq!(fs::read(&output).unwrap(), wav(false));
+        fs::remove_file(&output).unwrap();
+        let receipt = invoke().unwrap();
+        assert_eq!(receipt.data["duration"], 1.0);
+        assert_eq!(fs::read(&output).unwrap(), tagged(false));
         assert_eq!(fs::read(&input).unwrap(), wav(false));
         worker.join().unwrap();
     }
