@@ -234,41 +234,54 @@ fn read_sse_audio(
     let mut data_lines = Vec::new();
     let mut line = String::new();
 
+    // A complete PCM frame can be only a prefix of an unfinished edit.
+    // The API uses data-only events, older streams also use named events.
+    let mut finished = false;
     let mut flush = |event_name: &mut String, data_lines: &mut Vec<String>| -> Result<()> {
-        if data_lines.is_empty() {
-            event_name.clear();
-            return Ok(());
-        }
+        let kind = std::mem::take(event_name);
         let raw = data_lines.join("\n");
         data_lines.clear();
-        let kind = std::mem::take(event_name);
-        if raw == "[DONE]" {
+        if raw.is_empty() || raw == "[DONE]" {
+            ensure!(
+                kind != "error" && kind != "audio.delta",
+                "Infill stream failed. Check team usage before another edit."
+            );
+            if raw == "[DONE]" || matches!(kind.as_str(), "done" | "audio.done") {
+                finished = true;
+            }
             return Ok(());
         }
         let payload: Value =
             serde_json::from_str(&raw).context("Invalid SSE event from infill service")?;
-        let ev_type = payload["type"]
-            .as_str()
-            .or_else(|| (!kind.is_empty()).then_some(kind.as_str()))
-            .unwrap_or("");
-        if ev_type == "error" {
+        let event = payload["type"].as_str().unwrap_or(&kind);
+        if kind == "error" || event == "error" {
             let msg = payload["message"]
                 .as_str()
                 .or_else(|| payload["error"].as_str())
                 .unwrap_or("Infill stream returned an error.");
             bail!("Edit audio: {}", crate::sanitize_diagnostic(msg));
         }
-        if let Some(chunk) = payload["audio_base64"]
+        let terminal = matches!(event, "done" | "audio.done")
+            || matches!(kind.as_str(), "done" | "audio.done");
+        let chunk = payload["audio_base64"]
             .as_str()
             .or_else(|| payload["delta"].as_str())
-            .or_else(|| payload["audio"].as_str())
-        {
+            .or_else(|| payload["audio"].as_str());
+        if event == "audio.delta" || kind == "audio.delta" {
+            ensure!(chunk.is_some(), "Missing infill audio chunk");
+        }
+        if let Some(chunk) = chunk {
+            ensure!(
+                !finished && !terminal,
+                "Unexpected infill audio after completion. Check team usage before another edit."
+            );
             let decoded = STANDARD
                 .decode(chunk)
                 .context("Invalid base64 audio chunk in infill SSE")?;
             temp.write_all(&decoded)?;
             bytes += decoded.len() as u64;
         }
+        finished |= terminal;
         if let Some(v) = payload["middle_start_seconds"].as_f64() {
             meta.middle_start_seconds = Some(v);
         }
@@ -287,7 +300,10 @@ fn read_sse_audio(
             .read_line(&mut line)
             .context("Audio SSE stream interrupted. Check team usage before another edit.")?;
         if n == 0 {
-            flush(&mut event_name, &mut data_lines)?;
+            ensure!(
+                event_name.is_empty() && data_lines.is_empty(),
+                "Incomplete SSE event. Check team usage before another edit."
+            );
             break;
         }
         let trimmed = line.trim_end_matches(['\r', '\n']);
@@ -299,6 +315,10 @@ fn read_sse_audio(
             data_lines.push(data.trim_start().to_owned());
         }
     }
+    ensure!(
+        finished,
+        "Incomplete infill stream. Check team usage before another edit."
+    );
     ensure!(bytes > 0, "Empty SSE audio stream from infill service");
     Ok((bytes, meta))
 }
@@ -416,25 +436,10 @@ fn infill(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::media::test_wav::{tagged, wav};
     use std::{fs, thread, time::Duration};
     use tiny_http::{Response, Server};
 
-    fn wav(streaming: bool) -> Vec<u8> {
-        let samples = 16000u32;
-        let data = if streaming { 0xffffff00 } else { samples };
-        let mut out = b"RIFF".to_vec();
-        out.extend((data + 36).to_le_bytes());
-        out.extend(b"WAVEfmt ");
-        out.extend(16u32.to_le_bytes());
-        out.extend([1, 0, 1, 0]);
-        out.extend(8000u32.to_le_bytes());
-        out.extend(16000u32.to_le_bytes());
-        out.extend([2, 0, 16, 0]);
-        out.extend(b"data");
-        out.extend(data.to_le_bytes());
-        out.resize(44 + samples as usize, 0);
-        out
-    }
     fn edit(input: PathBuf, output: PathBuf) -> Infill {
         Infill {
             input: Some(input),
@@ -468,7 +473,13 @@ mod tests {
             truncated.truncate(180);
             let mut bad_pcm = wav(true);
             bad_pcm.pop();
-            for response in [b"gateway error".to_vec(), truncated, bad_pcm, wav(true)] {
+            for response in [
+                b"gateway error".to_vec(),
+                truncated,
+                bad_pcm,
+                wav(true),
+                tagged(true),
+            ] {
                 let mut r = server
                     .recv_timeout(Duration::from_secs(3))
                     .unwrap()
@@ -514,6 +525,10 @@ mod tests {
         let receipt = invoke().unwrap();
         assert_eq!(receipt.data["duration"], 1.0);
         assert_eq!(fs::read(&output).unwrap(), wav(false));
+        fs::remove_file(&output).unwrap();
+        let receipt = invoke().unwrap();
+        assert_eq!(receipt.data["duration"], 1.0);
+        assert_eq!(fs::read(&output).unwrap(), tagged(false));
         assert_eq!(fs::read(&input).unwrap(), wav(false));
         worker.join().unwrap();
     }
@@ -558,16 +573,86 @@ mod tests {
     }
 
     #[test]
+    fn infill_requires_one_complete_stream_before_publishing() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("in.wav");
+        let output = dir.path().join("out.wav");
+        let original = tagged(true);
+        fs::write(&input, &original).unwrap();
+        let chunk = format!("data: {{\"audio\":\"{}\"}}\n\n", STANDARD.encode(&original));
+        let done = "data: [DONE]\n\n";
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.server_addr());
+        let worker = thread::spawn(move || {
+            for body in [
+                chunk.clone(),
+                format!("{chunk}{done}{chunk}{done}"),
+                format!("{chunk}event: audio.done\n\n{chunk}{done}"),
+                format!("{chunk}{done}"),
+            ] {
+                let request = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                request
+                    .respond(Response::from_string(body).with_header(
+                        tiny_http::Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
+                    ))
+                    .unwrap();
+            }
+        });
+        let client = Client::builder().no_proxy().build().unwrap();
+        let invoke = || {
+            let mut args = edit(input.clone(), output.clone());
+            args.sse = true;
+            infill(args, &client, &base, true, |_, _| Ok("fixture".into()))
+        };
+        for _ in 0..3 {
+            assert!(invoke().is_err());
+            assert!(!output.exists());
+        }
+        invoke().unwrap();
+        worker.join().unwrap();
+        assert_eq!(fs::read(&input).unwrap(), original);
+        assert_eq!(fs::read(&output).unwrap(), tagged(false));
+    }
+
+    #[test]
     fn infill_sse_decodes_audio_chunks_and_surfaces_splice_metadata() {
         let dir = tempfile::tempdir().unwrap();
         let input = dir.path().join("in.wav");
         let output = dir.path().join("out.wav");
-        let sample = wav(false);
+        let sample = tagged(true);
         fs::write(&input, &sample).unwrap();
         let server = Server::http("127.0.0.1:0").unwrap();
         let base = format!("http://{}", server.server_addr());
         let encoded = STANDARD.encode(&sample);
+        let failures = [
+            "",
+            "event: audio.delta\n\n",
+            "event: audio.delta\ndata: {}\n\n",
+            "data: {\"type\":\"error\"}\n\n",
+            "event: error\n",
+            "event: error\ndata: {}\n\n",
+            "event: error\ndata: {\"type\":\"server_error\"}\n\n",
+            "event: error\ndata: [DONE]\n\n",
+            "event: audio.delta\n",
+            "event: audio.delta\ndata: {\"type\":\"audio.delta\",\"audio\":\"AAA=\"}\n",
+        ];
         let worker = thread::spawn(move || {
+            for ending in failures {
+                let r = server
+                    .recv_timeout(Duration::from_secs(3))
+                    .unwrap()
+                    .unwrap();
+                let partial = format!(
+                    "event: audio.delta\ndata: {{\"audio_base64\":\"{encoded}\"}}\n\n{ending}"
+                );
+                r.respond(Response::from_string(partial).with_header(
+                    tiny_http::Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
+                ))
+                .unwrap();
+            }
             let r = server
                 .recv_timeout(Duration::from_secs(3))
                 .unwrap()
@@ -584,21 +669,43 @@ mod tests {
                 tiny_http::Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
             ))
             .unwrap();
+            let current = format!(
+                "data: {{\"type\":\"audio.delta\",\"audio\":\"{encoded}\"}}\n\ndata: {{\"type\":\"done\",\"output_frames\":22}}\n\ndata: [DONE]\n\n"
+            );
+            server
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+                .unwrap()
+                .respond(Response::from_string(current).with_header(
+                    tiny_http::Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
+                ))
+                .unwrap();
         });
-        let mut args = edit(input, output.clone());
-        args.sse = true;
-        let receipt = infill(
-            args,
-            &Client::builder().no_proxy().build().unwrap(),
-            &base,
-            true,
-            |_, _| Ok("fixture".into()),
-        )
-        .unwrap();
-        worker.join().unwrap();
+        let invoke = || {
+            let mut args = edit(input.clone(), output.clone());
+            args.sse = true;
+            infill(
+                args,
+                &Client::builder().no_proxy().build().unwrap(),
+                &base,
+                true,
+                |_, _| Ok("fixture".into()),
+            )
+        };
+        for ending in failures {
+            assert!(invoke().is_err(), "accepted incomplete stream: {ending:?}");
+            assert!(!output.exists());
+        }
+        let receipt = invoke().unwrap();
         assert_eq!(receipt.data["middle_start_seconds"], 0.2);
         assert_eq!(receipt.data["middle_end_seconds"], 0.75);
         assert_eq!(receipt.data["output_frames"], 22);
-        assert_eq!(fs::read(&output).unwrap(), sample);
+        assert_eq!(fs::read(&output).unwrap(), tagged(false));
+        fs::remove_file(&output).unwrap();
+        let current = invoke().unwrap();
+        worker.join().unwrap();
+        assert_eq!(current.data["output_frames"], 22);
+        assert_eq!(fs::read(&input).unwrap(), sample);
+        assert_eq!(fs::read(&output).unwrap(), tagged(false));
     }
 }
