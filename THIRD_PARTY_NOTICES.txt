@@ -610,8 +610,8 @@ thiserror 2.0.21 (MIT OR Apache-2.0)
 thiserror-impl 2.0.21 (MIT OR Apache-2.0)
   Source: https://crates.io/api/v1/crates/thiserror-impl/2.0.21/download
   Targets: 1, 2, 3, 4, 5    Notices: 7, 3
-tiny_http 0.12.0 (MIT OR Apache-2.0)
-  Source: https://crates.io/api/v1/crates/tiny_http/0.12.0/download
+tiny_http 0.12.2 (MIT OR Apache-2.0)
+  Source: https://crates.io/api/v1/crates/tiny_http/0.12.2/download
   Targets: 1, 2, 3, 4, 5    Notices: 8, 138
 tinystr 0.8.5 (Unicode-3.0)
   Source: https://crates.io/api/v1/crates/tinystr/0.8.5/download
