@@ -234,38 +234,45 @@ fn read_sse_audio(
     let mut data_lines = Vec::new();
     let mut line = String::new();
 
+    // A complete PCM frame can be only a prefix of an unfinished edit.
+    // The API uses data-only events, older streams also use named events.
+    let mut awaiting_end = false;
     let mut flush = |event_name: &mut String, data_lines: &mut Vec<String>| -> Result<()> {
-        if data_lines.is_empty() {
-            if event_name == "error" {
-                bail!("Infill stream returned an error. Check team usage before another edit.");
-            }
-            event_name.clear();
-            return Ok(());
-        }
+        let kind = std::mem::take(event_name);
         let raw = data_lines.join("\n");
         data_lines.clear();
-        let kind = std::mem::take(event_name);
-        if raw == "[DONE]" {
+        if raw.is_empty() || raw == "[DONE]" {
+            ensure!(
+                kind != "error" && kind != "audio.delta",
+                "Infill stream failed. Check team usage before another edit."
+            );
+            if raw == "[DONE]" || matches!(kind.as_str(), "done" | "audio.done") {
+                awaiting_end = false;
+            }
             return Ok(());
         }
         let payload: Value =
             serde_json::from_str(&raw).context("Invalid SSE event from infill service")?;
-        let ev_type = payload["type"]
-            .as_str()
-            .or_else(|| (!kind.is_empty()).then_some(kind.as_str()))
-            .unwrap_or("");
-        if ev_type == "error" {
+        let event = payload["type"].as_str().unwrap_or(&kind);
+        if kind == "error" || event == "error" {
             let msg = payload["message"]
                 .as_str()
                 .or_else(|| payload["error"].as_str())
                 .unwrap_or("Infill stream returned an error.");
             bail!("Edit audio: {}", crate::sanitize_diagnostic(msg));
         }
-        if let Some(chunk) = payload["audio_base64"]
+        if matches!(event, "done" | "audio.done") {
+            awaiting_end = false;
+        }
+        let chunk = payload["audio_base64"]
             .as_str()
             .or_else(|| payload["delta"].as_str())
-            .or_else(|| payload["audio"].as_str())
-        {
+            .or_else(|| payload["audio"].as_str());
+        if event == "audio.delta" || kind == "audio.delta" {
+            ensure!(chunk.is_some(), "Missing infill audio chunk");
+            awaiting_end = true;
+        }
+        if let Some(chunk) = chunk {
             let decoded = STANDARD
                 .decode(chunk)
                 .context("Invalid base64 audio chunk in infill SSE")?;
@@ -290,7 +297,10 @@ fn read_sse_audio(
             .read_line(&mut line)
             .context("Audio SSE stream interrupted. Check team usage before another edit.")?;
         if n == 0 {
-            flush(&mut event_name, &mut data_lines)?;
+            ensure!(
+                event_name.is_empty() && data_lines.is_empty(),
+                "Incomplete SSE event. Check team usage before another edit."
+            );
             break;
         }
         let trimmed = line.trim_end_matches(['\r', '\n']);
@@ -302,6 +312,10 @@ fn read_sse_audio(
             data_lines.push(data.trim_start().to_owned());
         }
     }
+    ensure!(
+        !awaiting_end,
+        "Incomplete infill stream. Check team usage before another edit."
+    );
     ensure!(bytes > 0, "Empty SSE audio stream from infill service");
     Ok((bytes, meta))
 }
@@ -565,8 +579,20 @@ mod tests {
         let server = Server::http("127.0.0.1:0").unwrap();
         let base = format!("http://{}", server.server_addr());
         let encoded = STANDARD.encode(&sample);
+        let failures = [
+            "",
+            "event: audio.delta\n\n",
+            "event: audio.delta\ndata: {}\n\n",
+            "data: {\"type\":\"error\"}\n\n",
+            "event: error\n",
+            "event: error\ndata: {}\n\n",
+            "event: error\ndata: {\"type\":\"server_error\"}\n\n",
+            "event: error\ndata: [DONE]\n\n",
+            "event: audio.delta\n",
+            "event: audio.delta\ndata: {\"type\":\"audio.delta\",\"audio\":\"AAA=\"}\n",
+        ];
         let worker = thread::spawn(move || {
-            for ending in ["event: error\n", "event: error\ndata: {}\n\n"] {
+            for ending in failures {
                 let r = server
                     .recv_timeout(Duration::from_secs(3))
                     .unwrap()
@@ -595,6 +621,17 @@ mod tests {
                 tiny_http::Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
             ))
             .unwrap();
+            let current = format!(
+                "data: {{\"type\":\"audio.delta\",\"audio\":\"{encoded}\"}}\n\ndata: {{\"type\":\"done\",\"output_frames\":22}}\n\ndata: [DONE]\n\n"
+            );
+            server
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap()
+                .unwrap()
+                .respond(Response::from_string(current).with_header(
+                    tiny_http::Header::from_bytes("Content-Type", "text/event-stream").unwrap(),
+                ))
+                .unwrap();
         });
         let invoke = || {
             let mut args = edit(input.clone(), output.clone());
@@ -607,15 +644,20 @@ mod tests {
                 |_, _| Ok("fixture".into()),
             )
         };
-        for _ in 0..2 {
-            assert!(invoke().is_err());
+        for ending in failures {
+            assert!(invoke().is_err(), "accepted incomplete stream: {ending:?}");
             assert!(!output.exists());
         }
         let receipt = invoke().unwrap();
-        worker.join().unwrap();
         assert_eq!(receipt.data["middle_start_seconds"], 0.2);
         assert_eq!(receipt.data["middle_end_seconds"], 0.75);
         assert_eq!(receipt.data["output_frames"], 22);
+        assert_eq!(fs::read(&output).unwrap(), tagged(false));
+        fs::remove_file(&output).unwrap();
+        let current = invoke().unwrap();
+        worker.join().unwrap();
+        assert_eq!(current.data["output_frames"], 22);
+        assert_eq!(fs::read(&input).unwrap(), sample);
         assert_eq!(fs::read(&output).unwrap(), tagged(false));
     }
 }
