@@ -1303,9 +1303,10 @@ fn invalid_inputs_and_unconfirmed_orders_stop_before_authentication() {
         ),
         ("voice list --mine --author-id author1", 2),
         ("voice list --mine --source pvc", 2),
-        ("voice list --mine --tag abc", 2),
+        ("voice list --mine --licensed", 2),
         ("voice list --mine --sort-by score", 2),
-        ("voice list --mine --title-language en", 2),
+        ("voice list --visibility private", 2),
+        ("voice list --mine --visibility unknown", 2),
         (
             "asr --live tests/fixtures/tone.mp3 --diarization-mode pro --use-api-key",
             2,

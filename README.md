@@ -135,10 +135,14 @@ fa voice list --query narration --language en --page-size 5 --json
 Repeat `--source` to match any selected public source. Use `pvc`, `licensed`,
 `voice_design` or `normal`. Combine with `--author-id AUTHOR_ID` to filter by
 author using `items[].author.id`. Use `fa voice list --mine` for your
-workspace. It accepts `--query`, `--language` and pagination.
+workspace. Add `--visibility public`, `unlist` or `private` with `--mine`.
+
+Use `--tag` once per tag. Use `--title-language` for the language of the title and `--language` for the spoken language. These filters work on public and workspace voices and apply before pagination. For public voices, `--licensed` requires licensing rights secured by Fish Audio. The separate `--source licensed` filter selects a voice's origin.
 
 ```sh
 fa voice list --source pvc --source licensed --page-size 5 --json
+fa voice list --licensed --tag narration --title-language en --json
+fa voice list --mine --visibility private --tag calm --language en --json
 ```
 
 Replace `VOICE_ID` with your chosen ID to synthesize a new line.
