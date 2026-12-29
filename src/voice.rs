@@ -51,15 +51,21 @@ pub(super) enum Action {
         /// Match any of these public voice sources (repeat for more)
         #[arg(long = "source", conflicts_with = "mine", value_parser = ["pvc", "licensed", "voice_design", "normal"])]
         sources: Vec<String>,
-        /// Filter public voices by tag (repeat for multiple tags)
-        #[arg(long = "tag", conflicts_with = "mine")]
+        /// Filter voices by tag (repeat for multiple tags)
+        #[arg(long = "tag")]
         tags: Vec<String>,
         /// Sort public results
         #[arg(long, conflicts_with = "mine", value_parser = ["score", "task_count", "created_at"])]
         sort_by: Option<String>,
-        /// Filter public voices by title language code
-        #[arg(long, conflicts_with = "mine")]
+        /// Filter voices by title language code
+        #[arg(long)]
         title_language: Option<String>,
+        /// Restrict public results to licensed voices (independent of --source)
+        #[arg(long, conflicts_with = "mine")]
+        licensed: bool,
+        /// Restrict workspace results by visibility
+        #[arg(long, requires = "mine", value_parser = ["public", "unlist", "private"])]
+        visibility: Option<String>,
         /// Page number, starting at 1
         #[arg(long, default_value_t = 1)]
         page: u32,
@@ -172,6 +178,8 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
             tags,
             sort_by,
             title_language,
+            licensed,
+            visibility,
             page,
             page_size,
         } => {
@@ -182,17 +190,14 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
                     "Use --page 1 or greater and --page-size between 1 and 100.",
                 ));
             }
-            if lookup.mine
-                && (author_id.is_some()
-                    || !sources.is_empty()
-                    || !tags.is_empty()
-                    || sort_by.is_some()
-                    || title_language.is_some())
+            if (lookup.mine
+                && (author_id.is_some() || !sources.is_empty() || sort_by.is_some() || licensed))
+                || (!lookup.mine && visibility.is_some())
             {
                 return Err(failure(
                     "invalid_input",
                     2,
-                    "Use --query or --language with --mine. Filters --author-id, --source, --tag, --sort-by and --title-language are public only.",
+                    "Use --visibility with --mine. Filters --author-id, --source, --licensed and --sort-by are public only.",
                 ));
             }
             let mut request = client
@@ -204,6 +209,7 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
                 ("language", language),
                 ("sort_by", sort_by),
                 ("title_language", title_language),
+                ("visibility", visibility),
             ] {
                 if let Some(value) = value {
                     if value.trim().is_empty() {
@@ -215,6 +221,9 @@ fn fetch(action: Action, client: &Client, issuer: &str, json_mode: bool) -> Resu
                     }
                     request = request.query(&[(key, value.trim())]);
                 }
+            }
+            if licensed {
+                request = request.query(&[("licensed", true)]);
             }
             for source in sources {
                 request = request.query(&[("source", source)]);
@@ -310,6 +319,8 @@ mod tests {
             },
             sort_by: None,
             title_language: None,
+            licensed: false,
+            visibility: None,
             page,
             page_size: 1,
         }
@@ -402,6 +413,81 @@ mod tests {
     }
 
     #[test]
+    fn workspace_filters_reach_the_authenticated_list() {
+        use clap::Parser;
+
+        // Keep the fixture key out of the test runner's shared environment.
+        const CHILD: &str = "FA_TEST_WORKSPACE_FILTERS";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "voice::tests::workspace_filters_reach_the_authenticated_list",
+                ])
+                .env(CHILD, "1")
+                .env("FISH_API_KEY", "local-fixture")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+            return;
+        }
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let issuer = format!("http://{}", server.server_addr());
+        let worker =
+            thread::spawn(move || {
+                let r = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                let url = Url::parse(&format!("http://localhost{}", r.url())).unwrap();
+                assert_eq!(url.path(), "/oauth/cli/voices");
+                let q: std::collections::HashMap<_, _> = url.query_pairs().collect();
+                assert_eq!(q["title_language"], "en");
+                assert_eq!(q["language"], "ja");
+                assert_eq!(q["visibility"], "private");
+                assert_eq!(q["tag"], "soft");
+                assert!(!q.contains_key("licensed"));
+                assert!(
+                    r.headers()
+                        .iter()
+                        .any(|h| h.field.equiv("X-Workspace-Id") && h.value.as_str() == ID)
+                );
+                assert!(r.headers().iter().any(|h| h.field.equiv("Authorization")
+                    && h.value.as_str() == "Bearer local-fixture"));
+                r.respond(Response::from_string(
+                    r#"{"items":[],"total":0,"has_more":false,"total_is_exact":true}"#,
+                ))
+                .unwrap();
+            });
+        let crate::Command::Voice { action } = crate::Cli::try_parse_from([
+            "fa",
+            "voice",
+            "list",
+            "--mine",
+            "--use-api-key",
+            "--workspace",
+            ID,
+            "--tag",
+            "soft",
+            "--title-language",
+            "en",
+            "--language",
+            "ja",
+            "--visibility",
+            "private",
+        ])
+        .unwrap()
+        .command
+        else {
+            unreachable!()
+        };
+        let client = Client::builder().no_proxy().build().unwrap();
+        fetch(action, &client, &issuer, true).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
     fn author_id_combines_with_title_sources_and_pagination_and_conflicts_with_mine() {
         use clap::Parser;
         assert!(
@@ -433,6 +519,15 @@ mod tests {
             let q: std::collections::HashMap<_, _> = url.query_pairs().collect();
             assert_eq!(q["author_id"], author);
             assert_eq!(q["title"], "Shared Title");
+            assert_eq!(q["licensed"], "true");
+            assert_eq!(q["title_language"], "en");
+            assert_eq!(
+                url.query_pairs()
+                    .filter(|(k, _)| k == "tag")
+                    .map(|(_, v)| v)
+                    .collect::<Vec<_>>(),
+                ["calm", "soft"]
+            );
             assert_eq!(q["page_number"], "2");
             assert_eq!(q["page_size"], "5");
             let sources: Vec<_> = url
@@ -465,6 +560,13 @@ mod tests {
             &format!(" {author} "),
             "--query",
             "Shared Title",
+            "--licensed",
+            "--title-language",
+            "en",
+            "--tag",
+            "calm",
+            "--tag",
+            "soft",
             "--source",
             "pvc",
             "--source",
@@ -499,6 +601,8 @@ mod tests {
                 tags: vec![],
                 sort_by: None,
                 title_language: None,
+                licensed: false,
+                visibility: None,
                 page: 1,
                 page_size: 10,
             },
@@ -511,6 +615,8 @@ mod tests {
                 tags: vec![],
                 sort_by: None,
                 title_language: None,
+                licensed: false,
+                visibility: None,
                 page: 1,
                 page_size: 10,
             },
