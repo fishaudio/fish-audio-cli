@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 const SETUP: &str = "live3_setup_unsupported";
+const LANGUAGES: &str = "incompatible_languages";
 
 pub(crate) fn setup_error(
     body: &[u8],
@@ -10,16 +11,25 @@ pub(crate) fn setup_error(
     request_id: Option<&str>,
 ) -> Option<anyhow::Error> {
     let value: Value = serde_json::from_slice(body).ok()?;
-    if value["reason"] != SETUP {
-        return None;
-    }
-    let rows = value["mismatches"].as_array();
-    let reasons: Vec<_> = ["unsupported_language", "invalid_config"]
-        .into_iter()
-        .filter(|reason| rows.is_some_and(|r| r.iter().any(|m| m["reason"] == *reason)))
-        .collect();
-    let action = guidance(&reasons);
-    let mut message = format!("{step}: HTTP 422. Live 3 rejected the setup. {action}");
+    let (code, summary, reasons, action) = match value["reason"].as_str()? {
+        LANGUAGES => (
+            LANGUAGES,
+            "A speech or recognition model or voice does not support all configured languages.",
+            vec![],
+            "Check voice.speaking_language and voice.additional_voices. Built-in Live 3 voices support English only. Correct the draft before publishing. Never redial automatically.".to_owned(),
+        ),
+        SETUP => {
+            let rows = value["mismatches"].as_array();
+            let reasons: Vec<_> = ["unsupported_language", "invalid_config"]
+                .into_iter()
+                .filter(|reason| rows.is_some_and(|r| r.iter().any(|m| m["reason"] == *reason)))
+                .collect();
+            let action = guidance(&reasons);
+            (SETUP, "Live 3 rejected the setup.", reasons, action)
+        }
+        _ => return None,
+    };
+    let mut message = format!("{step}: HTTP 422. {summary} {action}");
     if let Some(id) = request_id {
         message.push_str(&format!(" Request ID {id}."));
     }
@@ -29,7 +39,7 @@ pub(crate) fn setup_error(
         message,
         Some(422),
         request_id.map(str::to_owned),
-        Some(SETUP.into()),
+        Some(code.into()),
         crate::FailureDetails {
             reasons,
             next_action: Some(action),

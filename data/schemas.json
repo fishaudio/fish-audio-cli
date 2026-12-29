@@ -5428,6 +5428,17 @@
             ],
             "type": "string"
           },
+          "warm_accept_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "warm_briefing_instructions": {
             "default": "",
             "type": "string"
@@ -5601,6 +5612,17 @@
               "sip"
             ],
             "type": "string"
+          },
+          "warm_accept_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
           },
           "warm_briefing_instructions": {
             "default": "",

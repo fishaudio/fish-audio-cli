@@ -272,6 +272,18 @@ For an existing session, `fa agent call get SESSION_ID` explains a Live 3
 refusal separately from a successful fallback. Never redial automatically.
 Confirm the recipient and get fresh approval for another call.
 
+## Configure language voices and transfers
+
+In `fa agent update-draft-config`, set `voice.additional_voices` to a list of
+`language` and `voice_id` pairs. Omit the list to keep it or send `[]` to clear it.
+The first entry for each language wins. The primary language uses the main voice.
+Built-in Live 3 voices only support English.
+
+For a warm transfer with `warm_connect` set to `confirm`, the recipient can
+press `warm_accept_key` (one digit, `*` or `#`) or speak to accept. Use `null`
+to turn off the key. Send the complete `conversation.transfer_destinations`
+list and mention the key in any fixed briefing. Review the draft before publishing.
+
 ## Add a web page to an agent
 
 Use `fa agent create-knowledge-source --url URL --refresh-frequency weekly --json`
