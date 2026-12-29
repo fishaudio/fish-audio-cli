@@ -237,6 +237,19 @@ fn agent_updates_preserve_user_fields_without_adding_defaults() {
             "warm_connected_tone":true,"warm_connected_announcement_mode":"fixed","warm_connected_announcement_message":"Connected"
         }]}}),
     )];
+    for key in [json!("0"), json!("*"), json!("#"), Value::Null] {
+        cases.push((
+            draft,
+            config,
+            json!({
+                "voice":{"additional_voices":[{"language":"es","voice_id":"voice-es"}]},
+                "conversation":{"transfer_destinations":[{
+                    "type":"phone","label":"Sales","phone_number":"+12025550123",
+                    "mode":"warm","warm_connect":"confirm","warm_accept_key":key
+                }]}
+            }),
+        ));
+    }
     for dates in [json!([]), json!(["2027-01-01"])] {
         cases.push((
             "update-campaign",
@@ -1954,6 +1967,42 @@ fn transfer_export_strips_readonly_knowledge_snapshots_including_follows_latest(
         saved["transfer"]["dependencies"]["/knowledge_base/knowledge_source_ids/0"]["kind"],
         "knowledge"
     );
+}
+
+#[test]
+fn language_conflict_is_actionable_without_showing_private_values() {
+    let err = run_fixture(
+        &["agent", "publish", "demo", "--yes"],
+        &[(
+            "POST",
+            "/demo/publish",
+            422,
+            json!({
+                "reason":"incompatible_languages", "message":"private upstream detail",
+                "problems":[{"language":"es","blocker":"private voice ID"}]
+            }),
+        )],
+    )
+    .err()
+    .unwrap();
+    let (exit, raw) = crate::format_failure(&err, true);
+    let parsed: Value = serde_json::from_str(&raw).unwrap();
+    let e = &parsed["error"];
+    assert_eq!(exit, 1);
+    assert_eq!(e["upstream_code"], "incompatible_languages");
+    assert_eq!(e["retryable"], false);
+    assert!(
+        e["next_action"]
+            .as_str()
+            .unwrap()
+            .contains("additional_voices")
+    );
+    assert!(
+        crate::format_failure(&err, false)
+            .1
+            .contains("Never redial")
+    );
+    assert!(!raw.contains("private"));
 }
 
 #[test]

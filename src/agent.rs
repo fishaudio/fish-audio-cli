@@ -88,7 +88,7 @@ pub(crate) fn commands(mut root: Command) -> Command {
             "preview-background-sound" => cmd.after_help("Use --json to receive the temporary audio URL and expires_at. Keep the signed URL out of logs."),
             "create-disclosure-clip" => cmd.after_help("Upload MP3, WAV, OGG or M4A (up to 10 MB and 90 seconds). Set prompt.disclosure.mode to audio and prompt.disclosure.audio_asset_id to the returned ID."),
             "delete-disclosure-clip" => cmd.after_help("Agents referencing this clip will speak their disclosure text on subsequent calls."),
-            "update-draft-config" => cmd.after_help(format!("{CALL_MODE} Set mode to realtime to enable it.\n\nFor a custom LLM, llm.custom.response_timeout_ms accepts an integer from 1000 to 60000 milliseconds or null.")),
+            "update-draft-config" => cmd.after_help(format!("{CALL_MODE} Set mode to realtime to enable it.\n\nSet voice.additional_voices to a list of language and voice_id pairs. Omit to keep the list or use [] to clear it.\n\nFor warm transfers in confirm mode, set warm_accept_key on the destination to one digit, * or #. Use null to disable it. Send the full conversation.transfer_destinations list.\n\nFor a custom LLM, llm.custom.response_timeout_ms accepts an integer from 1000 to 60000 milliseconds or null.")),
             _ => cmd,
         };
         for p in &op.parameters {
