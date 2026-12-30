@@ -167,6 +167,21 @@ struct Engine<'a> {
     metadata: Option<&'a Value>,
 }
 
+// Some catalog entries put a status notice after the model summary.
+// A mention of a deprecated option or another model is not a status notice.
+fn has_deprecation_notice(text: &str) -> bool {
+    // Keep accepting the original leading label, including free-form suffixes.
+    if text.trim_start().starts_with("Deprecated") {
+        return true;
+    }
+    text.split(['.', '!', '?', '\n']).any(|sentence| {
+        sentence
+            .split([',', ':', ';'])
+            .next()
+            .is_some_and(|label| label.trim().eq_ignore_ascii_case("deprecated"))
+    })
+}
+
 impl<'a> Engine<'a> {
     fn new(id: &'a str, tts: bool, source: &'static str, metadata: Option<&'a Value>) -> Self {
         let (task, mode, default, supported_by_cli) = if tts {
@@ -192,7 +207,7 @@ impl<'a> Engine<'a> {
                 row["deprecated"].as_bool().unwrap_or_else(|| {
                     row["description"]
                         .as_str()
-                        .is_some_and(|text| text.trim_start().starts_with("Deprecated"))
+                        .is_some_and(has_deprecation_notice)
                 })
             }),
             supported_by_cli,
@@ -579,9 +594,30 @@ mod tests {
         let item = Engine::new("s1", true, "catalog", Some(&metadata));
         assert_eq!(item.status(), "Deprecated");
         assert_eq!(item.detail().data["deprecated"], true);
+        assert!(has_deprecation_notice("  Deprecated since 2026"));
         let metadata = json!({"deprecated":true});
         assert!(Engine::new("s1", true, "catalog", Some(&metadata)).deprecated);
         assert!(!Engine::new("s3-pro", true, "catalog", None).deprecated);
+    }
+
+    #[test]
+    fn retirement_notice_after_the_model_summary_marks_only_that_engine() {
+        let description =
+            "Speech-to-text with per-segment timestamps. Deprecated, retiring 2026-12-31.";
+        let metadata = json!({"description": description});
+        let engine = Engine::new("transcribe-1", false, "catalog", Some(&metadata));
+        assert_eq!(engine.status(), "Deprecated");
+        assert_eq!(json!(engine)["deprecated"], true);
+        assert_eq!(engine.detail().data["deprecated"], true);
+
+        for metadata in [
+            json!({"description": description, "deprecated": false}),
+            json!({"description": "Use instead of a deprecated model."}),
+            json!({"description": "Not deprecated. Deprecated options remain supported."}),
+        ] {
+            let current = Engine::new("transcribe-1-pro", false, "catalog", Some(&metadata));
+            assert!(!current.deprecated);
+        }
     }
 
     #[test]
