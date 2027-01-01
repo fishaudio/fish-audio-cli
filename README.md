@@ -178,8 +178,11 @@ in `items[].metadata`. The default source for `fa tts models` is now called
 
 ## Transcribe a recording
 
-Transcription uses API credit. Read `text` for the transcript and `segments`
-for timings in seconds.
+Transcription uses API credit. Files default to `transcribe-2-pro`. Fish also
+processes and bills requests for the retired `transcribe-1` as `transcribe-2-pro`.
+If your script specifies `--model transcribe-1`, you can omit that option.
+
+Read `text` for the transcript and `segments` for timings in seconds.
 
 ```sh
 fa asr hello.mp3 --timestamps --language en --json

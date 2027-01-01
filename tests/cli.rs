@@ -572,6 +572,30 @@ fn read_only_session_rejects_write_commands_even_with_a_key_in_the_environment()
 }
 
 #[test]
+fn batch_asr_catalog_matches_the_default_and_retired_alias() {
+    let result = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+        .args(["api", "show", "POST", "/v1/asr", "--json"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let op: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let model = op["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "model" && p["in"] == "header")
+        .unwrap();
+    assert_eq!(model["schema"]["default"], "transcribe-2-pro");
+    assert!(
+        model["schema"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|id| id == "transcribe-1")
+    );
+}
+
+#[test]
 fn live_asr_validates_its_source_model_and_output_before_auth() {
     let cli = env!("CARGO_BIN_EXE_fishaudio");
     let help = Command::new(cli).args(["asr", "--help"]).output().unwrap();

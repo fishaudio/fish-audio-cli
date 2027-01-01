@@ -4286,7 +4286,7 @@
         "in": "header",
         "required": false,
         "schema": {
-          "default": "transcribe-1",
+          "default": "transcribe-2-pro",
           "enum": [
             "transcribe-1",
             "transcribe-1-pro",
@@ -4294,7 +4294,7 @@
           ],
           "type": "string"
         },
-        "description": "The speech-to-text model. `transcribe-2-pro` is recommended. `transcribe-1-pro` is the previous Pro model. `transcribe-1` is deprecated and retires on December 31, 2026. If the header is missing or its value is not an exact match, the request is served and billed as `transcribe-1`, without an error. Send it for multipart and MessagePack requests alike; a `model` field in the body is ignored."
+        "description": "The speech-to-text model. `transcribe-2-pro` is the default and recommended model. `transcribe-1-pro` is the previous Pro model. `transcribe-1` retired on December 31, 2026: requests naming `transcribe-1`, omitting the header, or passing a value that is not an exact match are served and billed as `transcribe-2-pro`, without an error. Send it for multipart and MessagePack requests alike; a `model` field in the body is ignored."
       }
     ],
     "request_types": [
