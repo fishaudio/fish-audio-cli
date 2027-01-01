@@ -572,6 +572,30 @@ fn read_only_session_rejects_write_commands_even_with_a_key_in_the_environment()
 }
 
 #[test]
+fn batch_asr_catalog_matches_the_default_and_retired_alias() {
+    let result = Command::new(env!("CARGO_BIN_EXE_fishaudio"))
+        .args(["api", "show", "POST", "/v1/asr", "--json"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let op: Value = serde_json::from_slice(&result.stdout).unwrap();
+    let model = op["parameters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["name"] == "model" && p["in"] == "header")
+        .unwrap();
+    assert_eq!(model["schema"]["default"], "transcribe-2-pro");
+    assert!(
+        model["schema"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|id| id == "transcribe-1")
+    );
+}
+
+#[test]
 fn live_asr_validates_its_source_model_and_output_before_auth() {
     let cli = env!("CARGO_BIN_EXE_fishaudio");
     let help = Command::new(cli).args(["asr", "--help"]).output().unwrap();
@@ -1015,6 +1039,31 @@ fn offline_licenses_and_agent_contracts() {
         "/v1/agent/agents/{agent_id}/config",
         "--schema",
     ]);
+    let create = invoke(&["api", "show", "POST", "/v1/agent/agents", "--schema"]);
+    for op in [&create, &config] {
+        let custom = &op["request_schema"]["components"]["schemas"]["PublicAgentLLMCustomConfig"];
+        assert_eq!(
+            custom["properties"]["send_session_context"],
+            serde_json::json!({
+                "anyOf": [{"type":"boolean"},{"type":"null"}], "default": null
+            })
+        );
+    }
+    let read = invoke(&[
+        "api",
+        "show",
+        "GET",
+        "/v1/agent/agents/{agent_id}/config",
+        "--schema",
+    ]);
+    for op in [&read, &config] {
+        let custom =
+            &op["response_schema"]["components"]["schemas"]["AgentLLMCustomConfigRedacted"];
+        assert_eq!(
+            custom["properties"]["send_session_context"],
+            serde_json::json!({"type":"boolean","default":false})
+        );
+    }
     let schema = config["request_schema"].to_string();
     assert!(schema.contains("realtime") && schema.contains("pipeline"));
     assert!(config["response_schema"]["content"].get("503").is_none());

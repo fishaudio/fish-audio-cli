@@ -178,8 +178,11 @@ in `items[].metadata`. The default source for `fa tts models` is now called
 
 ## Transcribe a recording
 
-Transcription uses API credit. Read `text` for the transcript and `segments`
-for timings in seconds.
+Transcription uses API credit. Files default to `transcribe-2-pro`. Fish also
+processes and bills requests for the retired `transcribe-1` as `transcribe-2-pro`.
+If your script specifies `--model transcribe-1`, you can omit that option.
+
+Read `text` for the transcript and `segments` for timings in seconds.
 
 ```sh
 fa asr hello.mp3 --timestamps --language en --json
@@ -287,6 +290,16 @@ For a warm transfer with `warm_connect` set to `confirm`, the recipient can
 press `warm_accept_key` (one digit, `*` or `#`) or speak to accept. Use `null`
 to turn off the key. Send the complete `conversation.transfer_destinations`
 list and mention the key in any fixed briefing. Review the draft before publishing.
+
+## Share session context with a custom LLM
+
+Set `config.llm.custom.send_session_context` in the JSON for `fa agent create`,
+or `llm.custom.send_session_context` with `base_url` and `model` for
+`fa agent update-draft-config`. The default is `false`. Enable it only if the
+endpoint should receive phone numbers, variables and metadata on each request.
+Omitting the setting keeps it for the same URL. A new URL defaults to `false`.
+Review the [session fields](https://docs.fish.audio/agents/build/custom-llm#session-context)
+before publishing.
 
 ## Add a web page to an agent
 

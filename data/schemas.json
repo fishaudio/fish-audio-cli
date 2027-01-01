@@ -1246,6 +1246,10 @@
               }
             ],
             "default": null
+          },
+          "send_session_context": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "required": [
@@ -10732,6 +10736,17 @@
                 "maximum": 60000,
                 "minimum": 1000,
                 "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "send_session_context": {
+            "anyOf": [
+              {
+                "type": "boolean"
               },
               {
                 "type": "null"

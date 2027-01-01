@@ -257,6 +257,16 @@ fn agent_updates_preserve_user_fields_without_adding_defaults() {
             json!({"calling_hours":{"timezone":"UTC","excluded_dates":dates}}),
         ));
     }
+    for setting in [json!(true), json!(false), Value::Null] {
+        cases.push((
+            draft,
+            config,
+            json!({"llm":{"custom":{
+                "base_url":"https://example.invalid/v1", "model":"demo",
+                "send_session_context":setting
+            }}}),
+        ));
+    }
     for timeout in [json!(1000), json!(10000), json!(60000), Value::Null] {
         cases.push((
             draft,
@@ -1067,13 +1077,14 @@ fn transfer_removes_credentials_and_refuses_incomplete_or_changed_files() {
         "tools":{"tool_ids":["src"],"integrations":[{"provider_key":"google","account_email":"private"}]},
         "voice":{"voice_id":"private-voice"},
         "knowledge_base":{"knowledge_source_ids":["k"],"knowledge_sources":[{"text":"private"}]},
-        "llm":{"custom":{"api_key":"private","base_url":"private"}},
+        "llm":{"custom":{"api_key":"private","base_url":"private","send_session_context":true}},
         "variables":{"defaults":{"token":"private"}},
         "conversation":{"transfer_destinations":[{"auth_password":"private"}]},
         "webhooks":{"post_call":[{"url":"private","has_secret":true,"secret":"private"}]}
     })).unwrap();
     let raw = fs::read_to_string(file).unwrap();
     assert!(!raw.replace("private-voice", "").contains("private"));
+    assert!(!raw.contains("send_session_context"));
     let mut saved: Value = serde_json::from_str(&raw).unwrap();
     let cfg = &saved["transfer"]["body"]["config"];
     assert!(cfg.get("agent_id").is_none() && cfg["tools"].get("integrations").is_none());
@@ -1294,6 +1305,88 @@ fn transfer_rejects_changed_fallback_and_identifies_the_created_draft() {
         assert!(message.contains(&format!("Created draft {id}")));
         assert!(message.contains("--dry-run") && message.contains("same transfer file"));
         assert!(!message.contains("private-value"));
+    }
+}
+
+#[test]
+fn transfer_checks_session_sharing_on_primary_and_fallback_endpoints() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("transfer.json");
+    let file = path.to_str().unwrap();
+    let map = dir.path().join("map.json");
+    let args = [
+        "fa",
+        "import",
+        file,
+        "--map",
+        map.to_str().unwrap(),
+        "--dry-run",
+    ];
+    let endpoint = json!({"base_url":"https://model.example.org/v1","model":"demo"});
+    for fallback in [false, true] {
+        let section = if fallback { "fallback" } else { "custom" };
+        let wrap = |custom: Value| {
+            if fallback {
+                json!({"mode":"manual", "models":[{"custom":custom}]})
+            } else {
+                custom
+            }
+        };
+        let mut source = endpoint.clone();
+        source["send_session_context"] = json!(true);
+        export_fixture(
+            file,
+            "--draft",
+            json!({"agent_id":"demo","llm":{section:wrap(source)}}),
+        )
+        .unwrap();
+        let raw = fs::read_to_string(file).unwrap();
+        assert!(!raw.contains("send_session_context"));
+        let id = transfer_id(&serde_json::from_str(&raw).unwrap());
+        let draft = format!("/{id}");
+        let read = format!("/{id}/config");
+        let tests = format!("/v1/agent/tests?agent_id={id}&page_size=100");
+        let key = format!("/llm/{section}");
+        for requested in [
+            None,
+            Some(Value::Null),
+            Some(json!(false)),
+            Some(json!(true)),
+        ] {
+            let mut wanted = endpoint.clone();
+            if let Some(flag) = &requested {
+                wanted["send_session_context"] = flag.clone();
+            }
+            fs::write(&map, json!({key.as_str():wrap(wanted)}).to_string()).unwrap();
+            for enabled in [false, true] {
+                let mut actual = endpoint.clone();
+                actual["send_session_context"] = json!(enabled);
+                let config = json!({"agent_id":id,"llm":{section:wrap(actual)}});
+                let agent = json!({"agent_id":id,"workspace_id":"b","name":"Agent","publication_state":"draft"});
+                let expected = requested.as_ref().and_then(Value::as_bool).unwrap_or(false);
+                let mut replies = vec![
+                    ("GET", DESTINATION, 200, destination()),
+                    ("GET", draft.as_str(), 200, agent),
+                    ("GET", read.as_str(), 200, config),
+                ];
+                if enabled == expected {
+                    replies.push((
+                        "GET",
+                        tests.as_str(),
+                        200,
+                        json!({"tests":[],"has_more":false}),
+                    ));
+                }
+                let result = run_fixture(&args, &replies);
+                if enabled == expected {
+                    assert_eq!(result.unwrap().data["ready"], true);
+                } else {
+                    let err = result.err().expect("mismatched sharing must block import");
+                    assert!(err.to_string().contains("different destination settings"));
+                }
+            }
+        }
+        fs::remove_file(&path).unwrap();
     }
 }
 

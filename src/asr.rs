@@ -20,6 +20,7 @@ use std::path::PathBuf;
   fa asr --mic --language zh
   fa asr --live recording.wav --jsonl
 
+File requests for transcribe-1 now use transcribe-2-pro and its rates.
 Batch JSON includes text, segments and available speaker_turns. Use --use-api-key for CI. Live recognition uses the selected team's API credit. Disconnected sessions are not replayed automatically. Ctrl-C finishes microphone input and collects the final transcript."
 )]
 pub(crate) struct Args {
@@ -108,6 +109,11 @@ impl ProOptions {
                 "--diarization-mode requires --live or --mic with transcribe-stream-2.",
             ));
         }
+        // The API serves the retired file alias with 2 Pro. Preserve the caller's header.
+        let model = match model {
+            "transcribe-1" => "transcribe-2-pro",
+            other => other,
+        };
         if !matches!(model, "transcribe-1-pro" | "transcribe-2-pro") {
             return Err(media::invalid(
                 "Select --model transcribe-2-pro for batch Pro options.",
@@ -380,6 +386,12 @@ mod tests {
 
     #[test]
     fn batch_pro_forwards_repeated_terms_and_preserves_extended_results() {
+        for model in ["transcribe-2-pro", "transcribe-1"] {
+            check_batch_pro_request(model);
+        }
+    }
+
+    fn check_batch_pro_request(model: &'static str) {
         let opts = ProOptions {
             diarize: Some("true".into()),
             num_speakers: Some(1),
@@ -389,8 +401,7 @@ mod tests {
             keyterms: vec!["Fish Audio".into(), "Rust".into()],
             ..Default::default()
         };
-        assert!(opts.validate_batch("transcribe-1").is_err());
-        opts.validate_batch("transcribe-2-pro").unwrap();
+        opts.validate_batch(model).unwrap();
         let server = Server::http("127.0.0.1:0").unwrap();
         let base = format!("http://{}", server.server_addr());
         let worker = thread::spawn(move || {
@@ -398,6 +409,12 @@ mod tests {
                 .recv_timeout(Duration::from_secs(3))
                 .unwrap()
                 .unwrap();
+            assert!(
+                request
+                    .headers()
+                    .iter()
+                    .any(|h| h.field.equiv("model") && h.value.as_str() == model)
+            );
             let mut bytes = Vec::new();
             request.as_reader().read_to_end(&mut bytes).unwrap();
             let body = String::from_utf8_lossy(&bytes);
@@ -423,7 +440,7 @@ mod tests {
             jsonl: false,
             timestamps: true,
             language: None,
-            model: Some("transcribe-2-pro".into()),
+            model: Some(model.into()),
             turn_mode: None,
             silence_timeout_ms: None,
             eager: false,
@@ -607,6 +624,28 @@ mod tests {
     }
 
     #[test]
+    fn batch_alias_keeps_validation_and_does_not_promote_other_models() {
+        let common = ProOptions {
+            diarize: Some("false".into()),
+            ..Default::default()
+        };
+        common.validate_batch("transcribe-1-pro").unwrap();
+        assert!(common.validate_batch("unknown").is_err());
+        let conflicting = ProOptions {
+            num_speakers: Some(2),
+            ..common
+        };
+        assert!(conflicting.validate_batch("transcribe-1").is_err());
+        let keyterm = ProOptions {
+            keyterms: vec!["Fish".into()],
+            ..Default::default()
+        };
+        for model in ["transcribe-1-pro", "Transcribe-1", "unknown"] {
+            assert!(keyterm.validate_batch(model).is_err());
+        }
+    }
+
+    #[test]
     fn live_verbatim_and_diarization_mode_validate_models_and_conflicts() {
         for verbatim in [true, false] {
             let opts = ProOptions {
@@ -615,7 +654,7 @@ mod tests {
             };
             assert!(opts.validate_batch("transcribe-2-pro").is_ok());
             assert!(opts.validate_batch("transcribe-1-pro").is_err());
-            assert!(opts.validate_batch("transcribe-1").is_err());
+            opts.validate_batch("transcribe-1").unwrap();
             assert!(opts.validate_live("transcribe-stream-2").is_ok());
             assert!(opts.validate_live("transcribe-stream-1").is_err());
         }
