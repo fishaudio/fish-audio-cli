@@ -257,6 +257,16 @@ fn agent_updates_preserve_user_fields_without_adding_defaults() {
             json!({"calling_hours":{"timezone":"UTC","excluded_dates":dates}}),
         ));
     }
+    for setting in [json!(true), json!(false), Value::Null] {
+        cases.push((
+            draft,
+            config,
+            json!({"llm":{"custom":{
+                "base_url":"https://example.invalid/v1", "model":"demo",
+                "send_session_context":setting
+            }}}),
+        ));
+    }
     for timeout in [json!(1000), json!(10000), json!(60000), Value::Null] {
         cases.push((
             draft,
@@ -1067,13 +1077,14 @@ fn transfer_removes_credentials_and_refuses_incomplete_or_changed_files() {
         "tools":{"tool_ids":["src"],"integrations":[{"provider_key":"google","account_email":"private"}]},
         "voice":{"voice_id":"private-voice"},
         "knowledge_base":{"knowledge_source_ids":["k"],"knowledge_sources":[{"text":"private"}]},
-        "llm":{"custom":{"api_key":"private","base_url":"private"}},
+        "llm":{"custom":{"api_key":"private","base_url":"private","send_session_context":true}},
         "variables":{"defaults":{"token":"private"}},
         "conversation":{"transfer_destinations":[{"auth_password":"private"}]},
         "webhooks":{"post_call":[{"url":"private","has_secret":true,"secret":"private"}]}
     })).unwrap();
     let raw = fs::read_to_string(file).unwrap();
     assert!(!raw.replace("private-voice", "").contains("private"));
+    assert!(!raw.contains("send_session_context"));
     let mut saved: Value = serde_json::from_str(&raw).unwrap();
     let cfg = &saved["transfer"]["body"]["config"];
     assert!(cfg.get("agent_id").is_none() && cfg["tools"].get("integrations").is_none());

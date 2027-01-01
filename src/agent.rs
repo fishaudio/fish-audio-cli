@@ -78,6 +78,8 @@ fn input(message: &str) -> anyhow::Error {
 }
 const CALL_MODE: &str = "Calls default to pipeline. Realtime mode runs sessions in every language and uses the agent's voice, prompt and tools; text conversations, agent tests and fallback calls still use the pipeline, and knowledge base documents are not used on realtime calls.";
 
+const SESSION_CONTEXT: &str = "Enable only for a trusted endpoint. Each request can include phone numbers, dynamic variables and metadata. The default is false. OpenAI and Azure OpenAI hosts never receive this field.";
+
 pub(crate) fn commands(mut root: Command) -> Command {
     root=root.subcommand_required(true).arg_required_else_help(true)
         .arg(flag("use-api-key").global(true).help("Use FISH_API_KEY for the team's requests"))
@@ -88,7 +90,8 @@ pub(crate) fn commands(mut root: Command) -> Command {
             "preview-background-sound" => cmd.after_help("Use --json to receive the temporary audio URL and expires_at. Keep the signed URL out of logs."),
             "create-disclosure-clip" => cmd.after_help("Upload MP3, WAV, OGG or M4A (up to 10 MB and 90 seconds). Set prompt.disclosure.mode to audio and prompt.disclosure.audio_asset_id to the returned ID."),
             "delete-disclosure-clip" => cmd.after_help("Agents referencing this clip will speak their disclosure text on subsequent calls."),
-            "update-draft-config" => cmd.after_help(format!("{CALL_MODE} Set mode to realtime to enable it.\n\nSet voice.additional_voices to a list of language and voice_id pairs. Omit to keep the list or use [] to clear it.\n\nFor warm transfers in confirm mode, set warm_accept_key on the destination to one digit, * or #. Use null to disable it. Send the full conversation.transfer_destinations list.\n\nFor a custom LLM, llm.custom.response_timeout_ms accepts an integer from 1000 to 60000 milliseconds or null.")),
+            "update-draft-config" => cmd.after_help(format!("{CALL_MODE} Set mode to realtime to enable it.\n\nSet voice.additional_voices to a list of language and voice_id pairs. Omit to keep the list or use [] to clear it.\n\nFor warm transfers in confirm mode, set warm_accept_key on the destination to one digit, * or #. Use null to disable it. Send the full conversation.transfer_destinations list.\n\nFor a custom LLM, llm.custom.response_timeout_ms accepts an integer from 1000 to 60000 milliseconds or null.\n\nSet llm.custom.send_session_context to true or false alongside base_url and model. {SESSION_CONTEXT} Omit it or use null to keep the setting for the same base_url. A new URL defaults to false.")),
+            "test-custom-llm-endpoint" => cmd.after_help("Sends the saved draft prompt and tools to the configured endpoint. With send_session_context enabled, the test uses sample session data."),
             _ => cmd,
         };
         for p in &op.parameters {
@@ -228,7 +231,7 @@ pub(crate) fn commands(mut root: Command) -> Command {
                 .arg(flag("yes").help("Confirm publication without prompting. Required in scripts and with --body -"))
                 .after_help("Publishing makes the draft live for new sessions. A body with config also updates the draft. To publish only a tested draft, pass the publish_body from a passing fa agent check as --body FILE.")
                 .arg(flag("summary").help("Limit --json to version_number, is_live, config_hash and created. Full JSON is the default.")),
-            "create" => cmd.after_help(format!("{CALL_MODE} Set config.mode to realtime to enable it.\n\nExample:\n  echo '{{\"name\":\"Receptionist\"}}' | fa agent create --body - --json")),
+            "create" => cmd.after_help(format!("{CALL_MODE} Set config.mode to realtime to enable it.\n\nSet config.llm.custom.send_session_context to true to include session details. {SESSION_CONTEXT}\n\nExample:\n  echo '{{\"name\":\"Receptionist\"}}' | fa agent create --body - --json")),
             "create-test" => cmd.after_help("Example JSON body:\n  {\"name\":\"Greeting\",\"agent_ids\":[\"AGENT_ID\"],\"conversation\":[{\"role\":\"user\",\"text\":\"Hello\"}],\"expectation\":\"Greets the caller.\"}"),
             "create-phone-call" => cmd
                 .arg(phone::confirm_call_arg())

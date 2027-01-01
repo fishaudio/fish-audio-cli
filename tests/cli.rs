@@ -1039,6 +1039,31 @@ fn offline_licenses_and_agent_contracts() {
         "/v1/agent/agents/{agent_id}/config",
         "--schema",
     ]);
+    let create = invoke(&["api", "show", "POST", "/v1/agent/agents", "--schema"]);
+    for op in [&create, &config] {
+        let custom = &op["request_schema"]["components"]["schemas"]["PublicAgentLLMCustomConfig"];
+        assert_eq!(
+            custom["properties"]["send_session_context"],
+            serde_json::json!({
+                "anyOf": [{"type":"boolean"},{"type":"null"}], "default": null
+            })
+        );
+    }
+    let read = invoke(&[
+        "api",
+        "show",
+        "GET",
+        "/v1/agent/agents/{agent_id}/config",
+        "--schema",
+    ]);
+    for op in [&read, &config] {
+        let custom =
+            &op["response_schema"]["components"]["schemas"]["AgentLLMCustomConfigRedacted"];
+        assert_eq!(
+            custom["properties"]["send_session_context"],
+            serde_json::json!({"type":"boolean","default":false})
+        );
+    }
     let schema = config["request_schema"].to_string();
     assert!(schema.contains("realtime") && schema.contains("pipeline"));
     assert!(config["response_schema"]["content"].get("503").is_none());
