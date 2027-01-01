@@ -692,6 +692,24 @@ fn verify_draft(api: &Api, id: &str, body: &Value) -> Result<()> {
         let wanted = body["config"]
             .pointer(path)
             .context("Missing requested settings")?;
+        // Imports create a draft, even when verifying a retry. Compare against
+        // create defaults without changing the request or an existing draft.
+        let mut normalized;
+        let wanted = if matches!(path.as_str(), "/llm/custom" | "/llm/fallback") {
+            normalized = wanted.clone();
+            if path == "/llm/custom" {
+                apply_context_default(&mut normalized);
+            } else if let Some(models) = normalized["models"].as_array_mut() {
+                for model in models {
+                    if let Some(custom) = model.get_mut("custom") {
+                        apply_context_default(custom);
+                    }
+                }
+            }
+            &normalized
+        } else {
+            wanted
+        };
         ensure!(
             private.contains_key(path)
                 && actual
@@ -718,6 +736,12 @@ pub(super) fn execute(api: &Api, name: &str, m: &ArgMatches) -> Result<Output> {
         export(api, m)
     } else {
         import(api, m)
+    }
+}
+
+fn apply_context_default(custom: &mut Value) {
+    if custom.is_object() && custom["send_session_context"].is_null() {
+        custom["send_session_context"] = json!(false);
     }
 }
 
